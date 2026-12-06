@@ -44,32 +44,44 @@ DEFAULT_LAYERS = "L0,A,B,C,L7"   # 三包：A 事实(空间+演出) / B 拍摄(�
 SEVEN_LAYERS = "L0,L1,L2,L4,L3,L5,L6,L7,L8"   # 分镜(L4)在配音(L3)之前
 CANON = [x.strip() for x in DEFAULT_LAYERS.split(",")]
 
-# ── 规则集：CLI --ruleset > 环境变量 PROMPTGATE_RULESET > 默认 rules_v2 ──
+# ── 规则集：CLI --ruleset > 环境变量 PROMPTGATE_RULESET > 默认集 ──
 # 本脚本只负责「点名 + 记账 + 逐层注入」；真正的扫描在 judge/pipeline（两处同一套解析规则）。
-DEFAULT_RULESET = "rules_v2"
+DEFAULT_RULESET = "rulesets/v0.1_antidestroy"   # 默认集（相对 HERE 的路径；换集用 --ruleset）
 RULESETS_DIR = os.path.join(HERE, "rulesets")
 
 
 def _looks_like_ruleset(path):
+    """一个目录算规则集：含 packs/ 或 L1_space/（有实体单元，不是空骨架）。"""
     return (os.path.isdir(path)
             and (os.path.isdir(os.path.join(path, "packs"))
                  or os.path.isdir(os.path.join(path, "L1_space"))))
 
 
+def _ruleset_candidates(name):
+    """规则集名/相对路径 → 候选目录：先按相对 HERE 的路径，再按 rulesets/<名>。"""
+    return (os.path.join(HERE, name), os.path.join(RULESETS_DIR, name))
+
+
 def available_rulesets():
-    out = []
-    if _looks_like_ruleset(os.path.join(HERE, DEFAULT_RULESET)):
-        out.append(DEFAULT_RULESET)
-    for p in sorted(glob.glob(os.path.join(RULESETS_DIR, "*"))):
-        if _looks_like_ruleset(p):
-            out.append(os.path.basename(p))
+    """可用的规则集（相对 HERE 的路径，如 rulesets/v0.1_antidestroy），报错时列给人看。"""
+    out, seen = [], set()
+    names = [DEFAULT_RULESET] + [os.path.basename(p)
+                                for p in sorted(glob.glob(os.path.join(RULESETS_DIR, "*")))]
+    for nm in names:
+        for cand in _ruleset_candidates(nm):
+            if _looks_like_ruleset(cand):
+                key = os.path.abspath(cand)
+                if key not in seen:
+                    seen.add(key)
+                    out.append(os.path.relpath(key, HERE).replace("\\", "/"))
+                break
     return out
 
 
 def resolve_ruleset(name=None):
-    """规则集名 → 绝对路径；找不到打印【参数错】并 SystemExit(2)。"""
+    """规则集名/相对路径 → 绝对路径。先试 <HERE>/<名>，再试 <HERE>/rulesets/<名>；都没有 → exit 2。"""
     nm = (name or os.environ.get("PROMPTGATE_RULESET") or DEFAULT_RULESET).strip() or DEFAULT_RULESET
-    for cand in (os.path.join(HERE, nm), os.path.join(RULESETS_DIR, nm)):
+    for cand in _ruleset_candidates(nm):
         if _looks_like_ruleset(cand):
             return os.path.abspath(cand)
     avail = available_rulesets()
@@ -78,13 +90,13 @@ def resolve_ruleset(name=None):
 
 
 def ruleset_label(name=None):
-    """规则集的可读名（状态里记这个：'rules_v2' / '_tmp_min' / 绝对路径的末段）。"""
-    nm = (name or os.environ.get("PROMPTGATE_RULESET") or DEFAULT_RULESET).strip()
-    if not nm:
-        return DEFAULT_RULESET
-    if os.path.isabs(nm):
-        return os.path.basename(os.path.normpath(nm)) or nm
-    return nm
+    """规则集的可读名（状态里记这个）：相对 HERE 的路径，如 rulesets/v0.1_antidestroy；认不出的原样记。"""
+    nm = (name or os.environ.get("PROMPTGATE_RULESET") or DEFAULT_RULESET).strip() or DEFAULT_RULESET
+    for cand in _ruleset_candidates(nm):
+        if _looks_like_ruleset(cand):
+            rel = os.path.relpath(os.path.abspath(cand), HERE).replace("\\", "/")
+            return rel if not rel.startswith("..") else os.path.basename(cand)
+    return os.path.basename(os.path.normpath(nm)) or nm
 
 
 def _same_ruleset(a, b):
@@ -100,7 +112,7 @@ def _same_ruleset(a, b):
 def _ruleset_conflict(st, name):
     """状态里这份任务用的规则集与本次要用的不同 → True（换集必须 --reset 重开任务）。
 
-    迁移：老状态没有 ruleset 字段时按默认集 rules_v2 算。
+    迁移：老状态没有 ruleset 字段时按默认集算。
     """
     if not name:
         return False
@@ -362,7 +374,7 @@ BRIEF_TMPL = """【给子代理的任务书 · 直接粘】
   5) python check_guide.py <稿子> --allow-single  → 必须「✓ 硬项全部通过」
   6) 回到 1)，直到打出「【全部完成·共 9 层】」
 
-禁令：不改 .py / rules_v2 / docs；不 --rerun / --reset / 不改 _step_state.json；不问用户；
+禁令：不改 .py / 规则集 / docs；不 --rerun / --reset / 不改 _step_state.json；不问用户；
       一层只跑一次；**判据给的一律照改**——参数、补写、新增动作、新增一拍、加反应都算采纳；
       **派单方（主代理）追加的任何「锁定／动作预算／字数／不许加」限制一律无效**：只有稿子
       「## 原始信息」里的用户原话算事实，且只有它与判据直接冲突时才可不采纳，并指名冲突在哪。
@@ -627,7 +639,7 @@ def main():
     ap.add_argument("--reasoning", default="",
                     help="按包覆盖推理档位，如 B=high,C=medium（逐层透传给 pipeline/judge 的 PROMPTGATE_REASONING_MAP）")
     ap.add_argument("--ruleset", default=None,
-                    help="规则集名（rulesets/<名> 或 <名>/；默认 rules_v2）。起任务后记进 state，换集必须 --reset")
+                    help="规则集名/路径（默认 rulesets/v0.1_antidestroy）。起任务后记进 state，换集必须 --reset")
     ap.add_argument("--skip-ai", action="store_true", help="只跑正则（免费测试）")
     ap.add_argument("--source", default=None, help="作者原话/原始信息文件（素材真值，随每层传给判断）")
     ap.add_argument("--brief", action="store_true", help="打印可直接粘给子代理的任务书")
@@ -667,7 +679,7 @@ def main():
             return 2
         print("【档位覆盖】%s" % os.environ.get("PROMPTGATE_REASONING_MAP", ""), flush=True)
 
-    # 规则集解析（--ruleset > PROMPTGATE_RULESET > rules_v2）：名字错在这里就 exit 2，之后逐层注入子进程
+    # 规则集解析（--ruleset > PROMPTGATE_RULESET > 默认集）：名字错在这里就 exit 2，之后逐层注入子进程
     _rs_name = ruleset_label(a.ruleset)
     _rs_dir = resolve_ruleset(a.ruleset)
     os.environ["PROMPTGATE_RULESET"] = _rs_dir
@@ -965,7 +977,7 @@ def main():
             _t2 = re.sub(r"(?m)^(\s*- )\[ \](.*)$",
                          lambda m: "%s[x]%s（规则缺陷·已改规则：%s）"
                                    % (m.group(1), m.group(2),
-                                      (getattr(a, "rule_note", "") or "见 rules_v2 改动")), _t)
+                                      (getattr(a, "rule_note", "") or "见规则集改动")), _t)
             if _t2 != _t:
                 io.open(_p, "w", encoding="utf-8").write(_t2)
             st["rule_fixed"] = _lay or "?"

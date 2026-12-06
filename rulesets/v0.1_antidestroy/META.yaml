@@ -1,6 +1,7 @@
 name: antidestroy_min
 label_zh: 不毁片最小判据
 version: 0.1.0
+status: 定稿初版（frozen baseline）
 date: 2026-12-06
 counts:
   A: 32

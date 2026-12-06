@@ -54,10 +54,10 @@ RULES_DIR = os.path.join(HERE, "rules")        # 老版：单规则/层，老命
 OUT_DIR = os.path.join(HERE, "out")
 REPORTS_DIR = os.path.join(HERE, "reports")
 
-# ── 规则集（判定单元所在目录）：CLI --ruleset > 环境变量 PROMPTGATE_RULESET > 默认 rules_v2 ──
-# 换一套判据不改代码：整套单元放进 <HERE>/<名>/ 或 <HERE>/rulesets/<名>/，跑的时候点名即可。
-# 新命令 unit/units/merge-unit 全部走 units_dir()，不再写死 rules_v2。
-DEFAULT_RULESET = "rules_v2"
+# ── 规则集（判定单元所在目录）：CLI --ruleset > 环境变量 PROMPTGATE_RULESET > 默认集 ──
+# 规则集目录统一是 <HERE>/rulesets/<版本>/（v0.1_antidestroy 为初版定稿），跑的时候点名即可。
+# 新命令 unit/units/merge-unit 全部走 units_dir()，不再写死任何目录名。
+DEFAULT_RULESET = "rulesets/v0.1_antidestroy"   # 默认集（相对 HERE 的路径；换集用 --ruleset）
 RULESETS_DIR = os.path.join(HERE, "rulesets")
 
 
@@ -68,21 +68,31 @@ def _looks_like_ruleset(path):
                  or os.path.isdir(os.path.join(path, "L1_space"))))
 
 
+def _ruleset_candidates(name):
+    """规则集名/相对路径 → 候选目录：先按相对 HERE 的路径，再按 rulesets/<名>。"""
+    return (os.path.join(HERE, name), os.path.join(RULESETS_DIR, name))
+
+
 def available_rulesets():
-    """可用的规则集名（默认集 + rulesets/ 下各套），报错时列给人看。"""
-    out = []
-    if _looks_like_ruleset(os.path.join(HERE, DEFAULT_RULESET)):
-        out.append(DEFAULT_RULESET)
-    for p in sorted(glob.glob(os.path.join(RULESETS_DIR, "*"))):
-        if _looks_like_ruleset(p):
-            out.append(os.path.basename(p))
+    """可用的规则集（相对 HERE 的路径，如 rulesets/v0.1_antidestroy），报错时列给人看。"""
+    out, seen = [], set()
+    names = [DEFAULT_RULESET] + [os.path.basename(p)
+                                for p in sorted(glob.glob(os.path.join(RULESETS_DIR, "*")))]
+    for nm in names:
+        for cand in _ruleset_candidates(nm):
+            if _looks_like_ruleset(cand):
+                key = os.path.abspath(cand)
+                if key not in seen:
+                    seen.add(key)
+                    out.append(os.path.relpath(key, HERE).replace("\\", "/"))
+                break
     return out
 
 
 def resolve_ruleset(name=None):
-    """规则集名 → 绝对路径。先试 <HERE>/<名>，再试 <HERE>/rulesets/<名>；都没有 → exit 2。"""
+    """规则集名/相对路径 → 绝对路径。先试 <HERE>/<名>，再试 <HERE>/rulesets/<名>；都没有 → exit 2。"""
     nm = (name or os.environ.get("PROMPTGATE_RULESET") or DEFAULT_RULESET).strip() or DEFAULT_RULESET
-    for cand in (os.path.join(HERE, nm), os.path.join(RULESETS_DIR, nm)):
+    for cand in _ruleset_candidates(nm):
         if _looks_like_ruleset(cand):
             return os.path.abspath(cand)
     avail = available_rulesets()
@@ -1788,7 +1798,7 @@ def main():
     p = sub.add_parser("units", help="列出所有判定单元（层/方向/条目数/适用条件）")
     p.add_argument("--reasoning", default="", help="按包覆盖推理档位，如 B=high,C=medium")
     p.add_argument("--ruleset", default=None,
-                   help="规则集名（rulesets/<名> 或 <名>/；默认 rules_v2，也可用 PROMPTGATE_RULESET）")
+                   help="规则集名/路径（如 rulesets/v0.1_antidestroy、v0.1_antidestroy 或绝对路径；默认 rulesets/v0.1_antidestroy，也可用 PROMPTGATE_RULESET）")
     p.set_defaults(func=cmd_units)
 
     p = sub.add_parser("unit", help="跑一个判定单元，或 --all 跑全部适用单元")
@@ -1806,7 +1816,7 @@ def main():
     p.add_argument("--source-file", default="", help="作者原话/原始信息文件（素材真值，只作判据参考）")
     p.add_argument("--reasoning", default="", help="按包覆盖推理档位，如 B=high,C=medium")
     p.add_argument("--ruleset", default=None,
-                   help="规则集名（rulesets/<名> 或 <名>/；默认 rules_v2，也可用 PROMPTGATE_RULESET）")
+                   help="规则集名/路径（如 rulesets/v0.1_antidestroy、v0.1_antidestroy 或绝对路径；默认 rulesets/v0.1_antidestroy，也可用 PROMPTGATE_RULESET）")
     p.set_defaults(func=cmd_run_unit)
 
     p = sub.add_parser("merge-unit", help="汇总单元结果，列出不通过项")
@@ -1827,7 +1837,7 @@ def main():
                   % "/".join(VALID_REASONING))
             return 2
 
-    # 规则集解析（--ruleset > PROMPTGATE_RULESET > rules_v2）：写进 env，后面所有 units_dir() 都用它
+    # 规则集解析（--ruleset > PROMPTGATE_RULESET > 默认集）：写进 env，后面所有 units_dir() 都用它
     if getattr(args, "ruleset", None):
         os.environ["PROMPTGATE_RULESET"] = resolve_ruleset(args.ruleset)
 

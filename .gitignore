@@ -20,4 +20,4 @@ skills/fight-video-create/
 
 # ---- 历史备份 / 已封死的旧通道目录 ----
 rules/
-rules_v2/_bak_*/
+rulesets/*/_bak_*/

@@ -36,32 +36,44 @@ REPORTS_DIR = os.path.join(HERE, "reports")
 OUT_DIR = os.path.join(HERE, "out")
 LEDGER_PATH = os.path.join(HERE, "_run_ledger.json")
 
-# ── 规则集（判定单元目录）：CLI --ruleset > 环境变量 PROMPTGATE_RULESET > 默认 rules_v2 ──
+# ── 规则集（判定单元目录）：CLI --ruleset > 环境变量 PROMPTGATE_RULESET > 默认集 ──
 # 与 judge.py 同一套解析规则（两个脚本各留一份实现，避免互相 import 成环）。
-DEFAULT_RULESET = "rules_v2"
+DEFAULT_RULESET = "rulesets/v0.1_antidestroy"   # 默认集（相对 HERE 的路径；换集用 --ruleset）
 RULESETS_DIR = os.path.join(HERE, "rulesets")
 
 
 def _looks_like_ruleset(path):
+    """一个目录算规则集：含 packs/ 或 L1_space/（有实体单元，不是空骨架）。"""
     return (os.path.isdir(path)
             and (os.path.isdir(os.path.join(path, "packs"))
                  or os.path.isdir(os.path.join(path, "L1_space"))))
 
 
+def _ruleset_candidates(name):
+    """规则集名/相对路径 → 候选目录：先按相对 HERE 的路径，再按 rulesets/<名>。"""
+    return (os.path.join(HERE, name), os.path.join(RULESETS_DIR, name))
+
+
 def available_rulesets():
-    out = []
-    if _looks_like_ruleset(os.path.join(HERE, DEFAULT_RULESET)):
-        out.append(DEFAULT_RULESET)
-    for p in sorted(glob.glob(os.path.join(RULESETS_DIR, "*"))):
-        if _looks_like_ruleset(p):
-            out.append(os.path.basename(p))
+    """可用的规则集（相对 HERE 的路径，如 rulesets/v0.1_antidestroy），报错时列给人看。"""
+    out, seen = [], set()
+    names = [DEFAULT_RULESET] + [os.path.basename(p)
+                                for p in sorted(glob.glob(os.path.join(RULESETS_DIR, "*")))]
+    for nm in names:
+        for cand in _ruleset_candidates(nm):
+            if _looks_like_ruleset(cand):
+                key = os.path.abspath(cand)
+                if key not in seen:
+                    seen.add(key)
+                    out.append(os.path.relpath(key, HERE).replace("\\", "/"))
+                break
     return out
 
 
 def resolve_ruleset(name=None):
-    """规则集名 → 绝对路径；找不到打印【参数错】并 SystemExit(2)。"""
+    """规则集名/相对路径 → 绝对路径。先试 <HERE>/<名>，再试 <HERE>/rulesets/<名>；都没有 → exit 2。"""
     nm = (name or os.environ.get("PROMPTGATE_RULESET") or DEFAULT_RULESET).strip() or DEFAULT_RULESET
-    for cand in (os.path.join(HERE, nm), os.path.join(RULESETS_DIR, nm)):
+    for cand in _ruleset_candidates(nm):
         if _looks_like_ruleset(cand):
             return os.path.abspath(cand)
     avail = available_rulesets()
@@ -75,8 +87,10 @@ def rules_dir():
 
 
 def ruleset_name():
-    """当前规则集的名字（报告/日志用）。"""
-    return os.path.basename(rules_dir())
+    """当前规则集的显示名（报告/日志用）：相对 HERE 的路径，如 rulesets/v0.1_antidestroy。"""
+    d = rules_dir()
+    rel = os.path.relpath(d, HERE).replace("\\", "/")
+    return rel if not rel.startswith("..") else os.path.basename(d)
 
 
 def _ledger_sig(d):
@@ -279,7 +293,7 @@ def _tier_of(layer_key):
 
 def _item_layer_map():
     """item id -> 层号（L1…L8）。包跑时结果 layer 是「B 拍摄」，分不出层，
-    所以从 rules_v2 母规则现建映射；小层规则取 owner。"""
+    所以从当前规则集母规则现建映射；小层规则取 owner。"""
     global _ITEM_LAYER
     if _ITEM_LAYER is not None:
         return _ITEM_LAYER
@@ -1260,7 +1274,7 @@ def main():
     ap.add_argument("--reasoning", default="",
                     help="按包覆盖推理档位，如 B=high,C=medium（低于 PROMPTGATE_REASONING，高于 PACK_REASONING）")
     ap.add_argument("--ruleset", default=None,
-                    help="规则集名（rulesets/<名> 或 <名>/；默认 rules_v2，也可用 PROMPTGATE_RULESET）")
+                    help="规则集名/路径（如 rulesets/v0.1_antidestroy、v0.1_antidestroy 或绝对路径；默认 rulesets/v0.1_antidestroy，也可用 PROMPTGATE_RULESET）")
     ap.add_argument("--source-file", default="", help="作者原话/原始信息文件（素材真值，只作判据参考，不当稿子检查）")
     ap.add_argument("--seg", type=int, help="只跑第 N 段（1 起）")
     ap.add_argument("--whole", action="store_true",
@@ -1271,7 +1285,7 @@ def main():
                     help="允许重跑已跑过的层（人工决定用；逐层流程禁止子代理使用）")
     args = ap.parse_args()
 
-    # 规则集解析（--ruleset > PROMPTGATE_RULESET > rules_v2）：写进 env，本进程与子进程（judge）同一套
+    # 规则集解析（--ruleset > PROMPTGATE_RULESET > 默认集）：写进 env，本进程与子进程（judge）同一套
     if getattr(args, "ruleset", None):
         os.environ["PROMPTGATE_RULESET"] = resolve_ruleset(args.ruleset)
 

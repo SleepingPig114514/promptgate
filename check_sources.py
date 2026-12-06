@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""check_sources.py —— 核对 rules_v2 里每条规则的出处是否都在本工具的 skills/ 备份内。
+"""check_sources.py —— 核对当前规则集里每条规则的出处是否都在本工具的 skills/ 备份内。
 
 只读：不改任何文件。按 `文件:行号` 找到备份文件并核行号不超界。
 
-扫描范围：rules_v2/*/*.yaml 的活单元。跳过
+扫描范围：<规则集>/*/*.yaml 的活单元（默认集 rulesets/v0.1_antidestroy，用 --ruleset 换）。跳过
   - 任何 `_` 开头的路径段（备份／已合并目录，与 pipeline._is_live_unit 同判据）
   - `sub/`（标签库，不是规则）
   - `packs/`（由 build_packs.py 从 L* 生成，selfcheck 已校验逐字节同步，重复计入只会噪声）
@@ -17,6 +17,7 @@
 exit：存在 ① 或 ② → 1；③ 仅提示，不计入退出码。
 """
 
+import argparse
 import glob
 import io
 import os
@@ -25,6 +26,49 @@ import sys
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SKILLS = os.path.join(ROOT, "skills")
+
+# ── 规则集解析：与 judge.py / pipeline.py 同一套（CLI > env > 默认集）──
+DEFAULT_RULESET = "rulesets/v0.1_antidestroy"   # 默认集（相对 ROOT 的路径；换集用 --ruleset）
+RULESETS_DIR = os.path.join(ROOT, "rulesets")
+
+
+def _looks_like_ruleset(path):
+    """一个目录算规则集：含 packs/ 或 L1_space/（有实体单元，不是空骨架）。"""
+    return (os.path.isdir(path)
+            and (os.path.isdir(os.path.join(path, "packs"))
+                 or os.path.isdir(os.path.join(path, "L1_space"))))
+
+
+def _ruleset_candidates(name):
+    """规则集名/相对路径 → 候选目录：先按相对 ROOT 的路径，再按 rulesets/<名>。"""
+    return (os.path.join(ROOT, name), os.path.join(RULESETS_DIR, name))
+
+
+def available_rulesets():
+    """可用的规则集（相对 ROOT 的路径，如 rulesets/v0.1_antidestroy），报错时列给人看。"""
+    out, seen = [], set()
+    names = [DEFAULT_RULESET] + [os.path.basename(p)
+                                for p in sorted(glob.glob(os.path.join(RULESETS_DIR, "*")))]
+    for nm in names:
+        for cand in _ruleset_candidates(nm):
+            if _looks_like_ruleset(cand):
+                key = os.path.abspath(cand)
+                if key not in seen:
+                    seen.add(key)
+                    out.append(os.path.relpath(key, ROOT).replace("\\", "/"))
+                break
+    return out
+
+
+def resolve_ruleset(name=None):
+    """规则集名/相对路径 → 绝对路径。先试 <ROOT>/<名>，再试 <ROOT>/rulesets/<名>；都没有 → exit 2。"""
+    nm = (name or os.environ.get("PROMPTGATE_RULESET") or DEFAULT_RULESET).strip() or DEFAULT_RULESET
+    for cand in _ruleset_candidates(nm):
+        if _looks_like_ruleset(cand):
+            return os.path.abspath(cand)
+    avail = available_rulesets()
+    print("【参数错】找不到规则集：%s（可用：%s）" % (nm, "、".join(avail) if avail else "无"))
+    sys.exit(2)
 
 DETAIL_CAP = 40
 
@@ -108,10 +152,10 @@ def line_count(path):
     return b.count(b"\n") + (0 if b.endswith(b"\n") else 1)
 
 
-def live_yaml():
+def live_yaml(root):
     out = []
-    for p in sorted(glob.glob(os.path.join(ROOT, "rules_v2", "*", "*.yaml"))):
-        segs = os.path.relpath(p, os.path.join(ROOT, "rules_v2")).replace("\\", "/").split("/")
+    for p in sorted(glob.glob(os.path.join(root, "*", "*.yaml"))):
+        segs = os.path.relpath(p, root).replace("\\", "/").split("/")
         if any(s.startswith("_") for s in segs):
             continue
         if segs[0] in ("sub", "packs"):
@@ -134,7 +178,12 @@ def parse_numbers(expr):
 
 
 def main():
-    files = live_yaml()
+    ap = argparse.ArgumentParser(description="核对规则集每条规则的出处是否都在 skills/ 备份内（只读）")
+    ap.add_argument("--ruleset", default=None,
+                    help="规则集名/路径（默认 rulesets/v0.1_antidestroy，也可用 PROMPTGATE_RULESET）")
+    _a = ap.parse_args()
+    root = resolve_ruleset(_a.ruleset)
+    files = live_yaml(root)
     missing, over, nofmt = [], [], []
     n_src = n_ref = 0
     for path in files:
@@ -184,7 +233,8 @@ def main():
             if not found:
                 nofmt.append((rel, item, text[:80]))
 
-    print("== check_sources：rules_v2 出处 vs skills/ 备份 ==")
+    print("== check_sources：%s 出处 vs skills/ 备份 =="
+          % os.path.relpath(root, ROOT).replace("\\", "/"))
     print("单元文件 %d 个 · source 行 %d 条 · 可解析引用 %d 处" % (len(files), n_src, n_ref))
     print("① 未备份 %d 条 · ② 行号超界 %d 条 · ③ 无可核对引用 %d 条" %
           (len(missing), len(over), len(nofmt)))

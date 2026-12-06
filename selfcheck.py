@@ -14,6 +14,8 @@ ROOT = os.path.dirname(os.path.abspath(__file__))  # 不再硬编码：母版/�
 os.chdir(ROOT)
 sys.path.insert(0, ROOT)
 
+RS = "rulesets/v0.1_antidestroy"   # 默认规则集（相对 ROOT 的路径；迁移前叫 rules_v2）
+
 fails = []
 
 
@@ -37,7 +39,7 @@ import hashlib as _hl
 _want = build_packs.build(dry=True)
 _same = []
 for _pid, _txt in _want.items():
-    _disk = io.open("rules_v2/packs/%s.yaml" % _pid, encoding="utf-8").read()
+    _disk = io.open(RS + "/packs/%s.yaml" % _pid, encoding="utf-8").read()
     _same.append(_hl.sha256(_txt.encode("utf-8")).hexdigest() == _hl.sha256(_disk.encode("utf-8")).hexdigest())
 check("packs 与成员层逐字节同步（漂移会失败）", all(_same),
       "A/B/C 一致" if all(_same) else "不一致：请跑 build_packs.py")
@@ -53,7 +55,7 @@ check("default 档 = 2 遍 + 整合（全量验证用）",
 
 # 3 输出契约：全部单元都不要证据原文
 bad_of = []
-for f in glob.glob("rules_v2/*/*.yaml"):
+for f in glob.glob(RS + "/*/*.yaml"):
     if any(x in f for x in ("_bak", "_已合并", "_旧版")):
         continue
     d = yaml.safe_load(io.open(f, encoding="utf-8")) or {}
@@ -78,7 +80,7 @@ check("judge --all 跳过 SUB 层", 'startswith("SUB")' in io.open("judge.py", e
 # 5b 单元清单：老层 7 个 + 三包 3 个 = 10，且不许混进任何 `_` 开头的目录
 #    （只排 `_已合并`/`_旧版` 时 `_bak_…/` 会被当活规则：L1–L8 每层两份、--plan 25 次）
 _uf = judge.all_unit_files()
-_urel = [os.path.relpath(_p, "rules_v2").replace("\\", "/") for _p in _uf]
+_urel = [os.path.relpath(_p, RS).replace("\\", "/") for _p in _uf]
 _u_dirs = sorted({_x.split("/")[0] for _x in _urel if "/" in _x})
 _u_old = sorted(_d.split("_")[0] for _d in _u_dirs if _d.startswith("L"))
 _u_pack = sorted(os.path.splitext(os.path.basename(_x))[0]
@@ -97,7 +99,7 @@ def counts(tags):
     os.environ["PROMPTGATE_SUB_TAGS"] = tags
     judge._SUB_CACHE.clear()
     out = {}
-    for f in glob.glob("rules_v2/packs/*.yaml"):
+    for f in glob.glob(RS + "/packs/*.yaml"):
         d = yaml.safe_load(io.open(f, encoding="utf-8"))
         k = (d.get("layer") or "").split()[0]
         out[k] = out.get(k, 0) + len(judge.unit_items(d))
@@ -115,7 +117,7 @@ check("武戏+配乐：C 也有增（配乐 7 条在 L6）", c2["C"] > c1["C"],
 os.environ["PROMPTGATE_SUB_TAGS"] = "武戏,配乐"
 judge._SUB_CACHE.clear()
 import re as _re
-for _f in sorted(glob.glob("rules_v2/packs/*.yaml")):
+for _f in sorted(glob.glob(RS + "/packs/*.yaml")):
     d = yaml.safe_load(io.open(_f, encoding="utf-8"))
     p = judge.build_unit_prompt(d, "[Shot 1] 他一剑劈下，刀锋命中肩甲。", 1)
     n_items = len(judge.unit_items(d))
@@ -128,7 +130,7 @@ os.environ["PROMPTGATE_SUB_TAGS"] = ""
 
 # 6c 禁抿嘴的禁词表，不得把「闭嘴状态句」也禁掉
 _l2 = None
-for _f in glob.glob("rules_v2/L2_*/*.yaml"):
+for _f in glob.glob(RS + "/L2_*/*.yaml"):
     _l2 = yaml.safe_load(io.open(_f, encoding="utf-8"))
 _no_lip = ""
 for _it in (_l2 or {}).get("items") or []:
@@ -160,7 +162,7 @@ check("README 的调用次数与实际一致", bool(_m) and int(_m.group(1)) == 
       "README %s ／ 实际 %d" % (_m.group(1) if _m else "无", _ai_n))
 _pk = {}
 for _k, _nm in (("A", "A 事实"), ("B", "B 拍摄"), ("C", "C 语法")):
-    _pk[_k] = len(yaml.safe_load(io.open("rules_v2/packs/%s.yaml" % _k, encoding="utf-8"))["items"])
+    _pk[_k] = len(yaml.safe_load(io.open(RS + "/packs/%s.yaml" % _k, encoding="utf-8"))["items"])
 _rd_ok = all(("| %d |" % v) in _rd for v in _pk.values())
 check("README 三包条数与实际一致", _rd_ok, str(_pk))
 
@@ -209,7 +211,7 @@ _need_kw = ["空间", "俯视", "垂直覆盖", "sp_read_shot", "裁切"]
 _miss_kw = [k for k in _need_kw if k not in _rd]
 check("README 写到空间信息链", not _miss_kw, "缺：" + ",".join(_miss_kw) if _miss_kw else "5/5")
 _all_ids = set()
-for _f in glob.glob("rules_v2/L*/*.yaml") + glob.glob("rules_v2/sub/*.yaml"):
+for _f in glob.glob(RS + "/L*/*.yaml") + glob.glob(RS + "/sub/*.yaml"):
     for _it in (yaml.safe_load(io.open(_f, encoding="utf-8")).get("items") or []):
         _all_ids.add(_it["id"])
 _cited = set(_re3.findall(r"`([a-z][a-z0-9_]{4,})`", _rd))
@@ -220,7 +222,7 @@ _ghost = sorted(x for x in _cited if ("_" in x) and x not in _all_ids
 check("README 引用的判据 id 都真实存在", not _ghost, "查无此条：" + ",".join(_ghost) if _ghost else "全部存在")
 
 # 6g 生成规格：带 spec 的条目必须有对应规格文件，且真被注入 prompt
-_spec_items = [it for f in glob.glob("rules_v2/L*/*.yaml") + glob.glob("rules_v2/sub/*.yaml")
+_spec_items = [it for f in glob.glob(RS + "/L*/*.yaml") + glob.glob(RS + "/sub/*.yaml")
                for it in (yaml.safe_load(io.open(f, encoding="utf-8")).get("items") or [])
                if (it.get("spec") or "").strip()]
 _specs = sorted({it["spec"] for it in _spec_items})
@@ -230,7 +232,7 @@ check("spec 标签指向的规格文件都存在", not _missing_spec,
 if _specs:
     _sp_txt = io.open("specs/%s.md" % _specs[0], encoding="utf-8").read()
     check("规格文件含「最小字段」节（可注入）", "## 四、" in _sp_txt or "最小字段" in _sp_txt)
-    _dd = yaml.safe_load(io.open("rules_v2/packs/A.yaml", encoding="utf-8"))
+    _dd = yaml.safe_load(io.open(RS + "/packs/A.yaml", encoding="utf-8"))
     _pp = judge.build_unit_prompt(_dd, "x [Shot 1] y", 1)
     check("规格真的注入到 prompt", "【生成规格" in _pp, "%d 字" % len(_pp))
 
@@ -239,19 +241,19 @@ PACK_OF = {"A": ["L1", "L2"], "B": ["L4", "L3", "L5"], "C": ["L6", "L8"]}
 _layer_ids = {}
 for _L in ["L1", "L2", "L3", "L4", "L5", "L6", "L8"]:
     _ids = []
-    for _f in glob.glob("rules_v2/%s_*/*.yaml" % _L):
+    for _f in glob.glob(RS + "/%s_*/*.yaml" % _L):
         if any(x in _f for x in ("_bak", "_旧版")):
             continue
         _ids += [it["id"] for it in (yaml.safe_load(io.open(_f, encoding="utf-8")).get("items") or [])]
     _layer_ids[_L] = _ids
 for _pk, _members in PACK_OF.items():
     _want = [i for _L in _members for i in _layer_ids[_L]]
-    _got = [it["id"] for it in (yaml.safe_load(io.open("rules_v2/packs/%s.yaml" % _pk, encoding="utf-8")).get("items") or [])]
+    _got = [it["id"] for it in (yaml.safe_load(io.open(RS + "/packs/%s.yaml" % _pk, encoding="utf-8")).get("items") or [])]
     check("包 %s 的条目 = 成员层并集且顺序一致" % _pk, _want == _got,
           "%d vs %d" % (len(_want), len(_got)))
 _all_pack_ids = []
 for _pk in PACK_OF:
-    _all_pack_ids += [it["id"] for it in (yaml.safe_load(io.open("rules_v2/packs/%s.yaml" % _pk, encoding="utf-8")).get("items") or [])]
+    _all_pack_ids += [it["id"] for it in (yaml.safe_load(io.open(RS + "/packs/%s.yaml" % _pk, encoding="utf-8")).get("items") or [])]
 check("三包之间无重复条目", len(_all_pack_ids) == len(set(_all_pack_ids)),
       "%d 条 / %d 唯一" % (len(_all_pack_ids), len(set(_all_pack_ids))))
 _all_layer_ids = [i for _L in _layer_ids for i in _layer_ids[_L]]
@@ -261,10 +263,10 @@ _spec_mismatch = []
 for _pk, _members in PACK_OF.items():
     _src = {}
     for _L in _members:
-        for _f in glob.glob("rules_v2/%s_*/*.yaml" % _L):
+        for _f in glob.glob(RS + "/%s_*/*.yaml" % _L):
             for it in (yaml.safe_load(io.open(_f, encoding="utf-8")).get("items") or []):
                 _src[it["id"]] = it.get("spec")
-    for it in (yaml.safe_load(io.open("rules_v2/packs/%s.yaml" % _pk, encoding="utf-8")).get("items") or []):
+    for it in (yaml.safe_load(io.open(RS + "/packs/%s.yaml" % _pk, encoding="utf-8")).get("items") or []):
         if it.get("spec") != _src.get(it["id"]):
             _spec_mismatch.append(it["id"])
 check("包内规格标签与层一致", not _spec_mismatch, "不一致：" + ",".join(_spec_mismatch[:5]) if _spec_mismatch else "全部一致")
@@ -282,7 +284,7 @@ else:
 # 7a 小层不得有重复条目（同源同文）
 import hashlib as _h2
 _seen, _dup = {}, []
-for _f in glob.glob("rules_v2/sub/*.yaml"):
+for _f in glob.glob(RS + "/sub/*.yaml"):
     for _it in (yaml.safe_load(io.open(_f, encoding="utf-8")).get("items") or []):
         _body = (_it.get("ask") or "").split("【按原文判】")[0].strip()
         _k = _h2.sha256(_body.encode("utf-8")).hexdigest()[:12]
@@ -293,7 +295,7 @@ for _f in glob.glob("rules_v2/sub/*.yaml"):
 check("小层无重复条目（同源同文）", not _dup, "重复：" + ",".join(_dup) if _dup else "无")
 
 # 7b 不通过项必须给「怎么改」
-_pa = yaml.safe_load(io.open("rules_v2/packs/A.yaml", encoding="utf-8"))
+_pa = yaml.safe_load(io.open(RS + "/packs/A.yaml", encoding="utf-8"))
 check("包输出格式含「改法」字段", "改法：" in (_pa.get("output_format") or ""))
 _fk = judge.parse_unit_output(
     "1. 【x】不通过 ｜ 缺失：缺数值 ｜ 改法：「add the table width: 1.4 metres」",
@@ -406,7 +408,7 @@ def _resolve_src(src):
 _bad_src = []
 _unresolved = []
 _seen = set()
-for _p in glob.glob(os.path.join(ROOT, "rules_v2", "*", "*.yaml")):
+for _p in glob.glob(os.path.join(ROOT, RS, "*", "*.yaml")):
     if "_bak" in _p or "_已合并" in _p or "_旧版" in _p:
         continue
     _d = yaml.safe_load(io.open(_p, encoding="utf-8"))
@@ -497,8 +499,8 @@ os.environ.pop("PROMPTGATE_RULESET", None)
 _rs_default = judge.units_dir()
 _rs_pk = {_k: len(yaml.safe_load(io.open(os.path.join(_rs_default, "packs", "%s.yaml" % _k),
                                          encoding="utf-8"))["items"]) for _k in ("A", "B", "C")}
-check("规则集解析：默认 → rules_v2，A/B/C = 32/43/11",
-      os.path.basename(_rs_default) == "rules_v2"
+check("规则集解析：默认 → rulesets/v0.1_antidestroy，A/B/C = 32/43/11",
+      os.path.relpath(_rs_default, ROOT).replace("\\", "/") == RS
       and (_rs_pk["A"], _rs_pk["B"], _rs_pk["C"]) == (32, 43, 11),
       "%s %s" % (os.path.basename(_rs_default), _rs_pk))
 _rs_units = judge.all_unit_files()
@@ -515,9 +517,9 @@ _r_bad = subprocess.run([sys.executable, "pipeline.py", "--file", "_zt/fight.md"
                         encoding="utf-8", errors="replace")
 check("--ruleset 不存在 → exit 2 且列可用集",
       _r_bad.returncode == 2 and "【参数错】找不到规则集" in (_r_bad.stdout or "")
-      and "rules_v2" in (_r_bad.stdout or ""), "exit %d" % _r_bad.returncode)
+      and "v0.1_antidestroy" in (_r_bad.stdout or ""), "exit %d" % _r_bad.returncode)
 
-# 11c 临时集：结构同 rules_v2，只放 1 条 → --plan 判据数变小；验完删干净
+# 11c 临时集：结构同默认集，只放 1 条 → --plan 判据数变小；验完删干净
 import shutil as _sh
 _tmp_set = os.path.join(ROOT, "rulesets", "_tmp_min")
 _tmp_row = _tmp_rc = None
@@ -542,18 +544,14 @@ try:
     check("临时集 rulesets/_tmp_min --plan：exit 0、判据 1 条（默认集是 32）",
           _tmp_rc == 0 and _tmp_row == 1, "exit %s / 判据 %s" % (_tmp_rc, _tmp_row))
 finally:
-    _sh.rmtree(_tmp_set, ignore_errors=True)
-    try:
-        os.rmdir(os.path.join(ROOT, "rulesets"))     # 验证用目录，空了就整个删掉
-    except OSError:
-        pass
+    _sh.rmtree(_tmp_set, ignore_errors=True)     # 只删临时集；rulesets/ 是默认集的家，不动
 check("临时集已删干净（rulesets/_tmp_min 不存在）", not os.path.exists(_tmp_set))
-check("step_run：state 记 rules_v2，本次 rules_v2 → 不冲突",
-      step_run._ruleset_conflict({"ruleset": "rules_v2"}, "rules_v2") is False)
-check("step_run：state 记 rules_v2，本次 _tmp_min → 冲突（换集必须 --reset）",
-      step_run._ruleset_conflict({"ruleset": "rules_v2"}, "_tmp_min") is True)
+check("step_run：state 记默认集，本次默认集 → 不冲突",
+      step_run._ruleset_conflict({"ruleset": RS}, RS) is False)
+check("step_run：state 记默认集，本次 _tmp_min → 冲突（换集必须 --reset）",
+      step_run._ruleset_conflict({"ruleset": RS}, "_tmp_min") is True)
 check("step_run：老 state 无 ruleset 字段 → 按默认集算（不误报冲突）",
-      step_run._ruleset_conflict({}, "rules_v2") is False and
+      step_run._ruleset_conflict({}, RS) is False and
       step_run._ruleset_conflict({}, "_tmp_min") is True)
 if _rs_env_backup is None:
     os.environ.pop("PROMPTGATE_RULESET", None)

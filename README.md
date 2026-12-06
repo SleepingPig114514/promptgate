@@ -24,7 +24,7 @@ python step_run.py --file <稿>.md        # 它自己会点名下一步
 
 | 必须做 | 不许做 |
 |---|---|
-| 按 step_run 点名的下一步做 | 读 rules_v2 自己逐条验 |
+| 按 step_run 点名的下一步做 | 读规则集（默认 `rulesets/v0.1_antidestroy`）自己逐条验 |
 | 改稿后重跑本层 | 跳到下一层再回头改 |
 | 不明白跑 `--agent-env-check` / `--help` | 凭印象改开关或参数 |
 
@@ -38,15 +38,15 @@ python step_run.py --file <稿>.md        # 它自己会点名下一步
 
 实证：`fight-video-create` 一个技能就有 22 份 md 规则和三个库（技能库 / 招式库 / 身法库）；本工具只用了 `flows/` 里两三处（`01-完整模式.md`、`招式搭配.md`），**招式库几乎一条未录**。这类子分类下的规则量远超现有判据总数。所以：`selfcheck` 全绿 = **打包完整、判据自洽**，**不等于**覆盖了这些技能的所有规则。
 
-**可以自行挂载**：`skills/` 是全量备份，可整目录装进自己的 agent 技能目录；需要更细的检查时，从 `skills/<技能名>/` 把原条款挂进 rules_v2/。
+**可以自行挂载**：`skills/` 是全量备份，可整目录装进自己的 agent 技能目录；需要更细的检查时，从 `skills/<技能名>/` 把原条款挂进当前规则集目录。
 
-**不建议 agent 自己录入新规则**——优先从 `skills/` 原文挂载；自己「总结」出来的条款不许进 rules_v2/。理由三条：
+**不建议 agent 自己录入新规则**——优先从 `skills/` 原文挂载；自己「总结」出来的条款不许进规则集目录。理由三条：
 
 1. **无法溯源**：总结出来的句子在原文里查不到，出错时回不到源头。
 2. **会与原技能冲突**：技能原文有自己的定义与边界，二手转述容易把它改窄或改宽。
 3. **无法被覆盖**：`check_sources.py` 与 `selfcheck.py` 的出处核对要求 `source:` 指向真实文件与行号，自造条款过不了这道核。
 
-**挂载后职责与现有判据完全相同**：进了 rules_v2/ 就是正式判据——必须写 `source:` 指向 `skills/` 里的文件与行号，必须过 `check_sources.py` 与 `selfcheck` 的出处核对，必须遵守同档位、同票数、同铁律，不享受任何特殊待遇。
+**挂载后职责与现有判据完全相同**：进了 `rulesets/<版本>/` 就是正式判据——必须写 `source:` 指向 `skills/` 里的文件与行号，必须过 `check_sources.py` 与 `selfcheck` 的出处核对，必须遵守同档位、同票数、同铁律，不享受任何特殊待遇。
 
 > 随包的 `skills/cinema-director` 为原样引入，来源 https://github.com/fanchengchen1-collab/super-director ，许可 CC BY-NC-ND 4.0（署名·非商用·禁演绎）；其余技能出处见 `skills/来源清单.md`。
 
@@ -106,19 +106,21 @@ C 包 语法（写法＋分段）        1 次 AI → 改稿
 
 ## 0.3 规则集：怎么换一套
 
-判据不再写死在代码里：跑的时候点名一套「规则集」（= 一整个目录），默认用 `rules_v2/`。
+判据不再写死在代码里：跑的时候点名一套「规则集」（= 一整个目录），默认用 `rulesets/v0.1_antidestroy/`。
+
+**规则集目录**：`rulesets/<版本>/`，用 `--ruleset <名或路径>` 选（初版定稿 = `rulesets/v0.1_antidestroy/`）。
 
 **写法优先级（三个脚本一致，judge / pipeline / build_packs / step_run 同一套）**
 
 ```
---ruleset <名>          （命令行，最高）
+--ruleset <名或路径>    （命令行，最高）
 PROMPTGATE_RULESET=<>   （环境变量；step_run 逐层给子进程注入的就是它）
-rules_v2                （默认）
+rulesets/v0.1_antidestroy  （默认）
 ```
 
 **名字怎么解析**：先看 `<HERE>/<名>/`（含 `packs/` 或 `L1_space/` 就算规则集），再看 `<HERE>/rulesets/<名>/`；两处都没有 → 打印 `【参数错】找不到规则集：<名>（可用：…）` 并 **exit 2**。绝对路径也认。
 
-**一个规则集长什么样**（与 `rules_v2/` 同构）
+**一个规则集长什么样**（与 `rulesets/v0.1_antidestroy/` 同构）
 
 ```
 rulesets/<名>/
@@ -133,7 +135,7 @@ rulesets/<名>/
 **新集怎么建**
 
 ```bash
-cp -r rules_v2 rulesets/myname            # 1. 拷一套同构目录
+cp -r rulesets/v0.1_antidestroy rulesets/myname   # 1. 拷一套同构目录
 # 2. 改 rulesets/myname/L*/ 里的 yaml（加/删/改判据）
 python build_packs.py --ruleset myname    # 3. 重生成 packs（不跑这步 packs 还是旧的）
 python pipeline.py --file <稿> --layers A --plan --ruleset myname   # 4. 先看判据数/遍数对不对（$0）
@@ -141,7 +143,7 @@ python pipeline.py --file <稿> --layers A --plan --ruleset myname   # 4. 先看
 
 **换集必须 `--reset`**：`step_run.py` 起任务时把 `ruleset` 记进 `_step_state.json`，每层通过 `PROMPTGATE_RULESET` 注入；状态里记的集与本次不同 → 直接 **exit 2** 并要求 `--reset`（两套判据的结论不能混在一份进度里）。
 
-**当前默认集 = antidestroy_min（目录 `rules_v2/`）**：「只拦会拍废或说不清的东西」的最小判据集，A 32 / B 43 / C 11，合计 86 条；三包合计 10 个单元 / 172 条判据（含三层成员层重复计数）。范围与不判项写在 `rules_v2/META.yaml`。
+**当前默认集 = antidestroy_min（目录 `rulesets/v0.1_antidestroy/`，status: 定稿初版）**：「只拦会拍废或说不清的东西」的最小判据集，A 32 / B 43 / C 11，合计 86 条；三包合计 10 个单元 / 172 条判据（含三层成员层重复计数）。范围与不判项写在 `rulesets/v0.1_antidestroy/META.yaml`。
 
 ---
 
@@ -235,7 +237,7 @@ A 包判完 → 稿内 ## 判据上下文 写入【L1 已定】，内容是「A 
 
 ## 2. 两种跑法（同一套规则，两种切法）
 
-**规则只有一份**（`rules_v2/L1…L8`），三包是它的并集。所以：
+**规则只有一份**（`rulesets/v0.1_antidestroy/L1…L8`），三包是它的并集。所以：
 
 | 跑法 | 命令 | 用途 | 耗时/ token |
 |---|---|---|---|
@@ -277,11 +279,13 @@ A 包判完 → 稿内 ## 判据上下文 写入【L1 已定】，内容是「A 
 ## 4. 规则放在哪（改规则只改一处）
 
 ```
-rules_v2/                               ← 默认规则集（详见 §0.3；别的集放 rulesets/<名>/）
-├─ L1_space/ L2_acting/ L3_voice/ L4_storyboard/ L5_visibility/ L6_writing/ L8_segment/
-│     ↑ 母规则，人改这里
-├─ sub/ 武戏 配乐 群像 续段.yaml        ↑ 小层规则库（必须带 owner）
-└─ packs/ A B C.yaml                   ↑ 生成物，不要手改
+rulesets/                              ← 规则集根目录：一套判据 = 一个子目录
+└─ v0.1_antidestroy/                   ← 默认集（详见 §0.3；新的集放 rulesets/<版本>/）
+   ├─ L1_space/ L2_acting/ L3_voice/ L4_storyboard/ L5_visibility/ L6_writing/ L8_segment/
+   │     ↑ 母规则，人改这里
+   ├─ sub/ 武戏 配乐 群像 续段.yaml     ↑ 小层规则库（必须带 owner）
+   ├─ packs/ A B C.yaml                ↑ 生成物，不要手改
+   └─ META.yaml                        ↑ 这套集的 name/version/status/counts/范围
 specs/                                 ↑ 生成规格（12 份）：规定「该怎么写」，判据只管「有没有写对」
 ```
 
@@ -507,7 +511,7 @@ python build_packs.py                       # 重建三包（改完规则必跑�
 
 ## 11. 加一条新规则的标准动作
 
-1. 写进 `rules_v2/L<N>_*/` 对应层；小层写 `sub/<包>.yaml` 且必须带 `owner`
+1. 写进 `rulesets/v0.1_antidestroy/L<N>_*/` 对应层（换集时写进那套的目录）；小层写 `sub/<包>.yaml` 且必须带 `owner`
 2. 必须有 `source`，只能是：技能原文位置 / 本工具 / 实测（写清哪次）
 3. `ask` 只写**判什么**，不写「怎么改」（改法由输出契约现场生成）
 4. `build_packs.py` → `selfcheck.py` → `audit_rules.py`，三个都过才算加上
@@ -548,7 +552,7 @@ python build_packs.py                       # 重建三包（改完规则必跑�
 
 ## 七层模式（保底用，同一个源换分组）
 
-三包是日常跑法；要单独调某一层时用七层模式，**规则文件与三包完全相同**（同一份 `rules_v2/<层>/`，
+三包是日常跑法；要单独调某一层时用七层模式，**规则文件与三包完全相同**（同一份 `rulesets/v0.1_antidestroy/<层>/`，
 `build_packs.py` 只是把同样的条目按 A/B/C 分装，`selfcheck` 有「七层并集 = 三包并集」硬检）。
 
 ```bash
