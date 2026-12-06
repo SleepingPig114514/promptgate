@@ -9,12 +9,23 @@
   - `packs/`（由 build_packs.py 从 L* 生成，selfcheck 已校验逐字节同步，重复计入只会噪声）
 `source:` 行里可含多个出处，用 ＋ ／ ｜ ｜ , 分隔；`／:63` 这类省略文件名的写法沿用同一行前一个文件。
 
-输出三类：
+输出四类：
   ① 未备份    —— 引用的文件在 skills/ 下找不到
   ② 行号超界  —— 文件在，引用行号大于文件总行数
   ③ 无文件:行号 —— 该条 source 里没有任何 `文件:行号` 形式的引用（无法自动核对，如「用户准则」）
+  ④ 引文漂移  —— `文件:行号` 后面紧跟的「引文」已经不在那一行（行号漂了，或原文被改写）。
+                 行号不超界、内容却换了，是 ② 抓不到的一类失效，所以单列。
 
-exit：存在 ① 或 ② → 1；③ 仅提示，不计入退出码。
+④ 的判定（对每处引用）：
+  · 取引用后面紧跟的「…」原文（允许中间夹 `§3.7`／`｜` 这类标签；支持嵌套「」）。
+  · 取目标行（`a-b` 取整段，并向后多看 2 行容许引文换行）原文 → 归一化
+    （去空白、去全半角标点与 Markdown 符号 `*` `#` `>` `|`、全角数字转半角）。
+  · 主探针 = 引文核心的前 20 字（先剥 `§一`／`原则 25`／`症状表` 这类引用标签）。
+  · 主探针不中 → 算「有序块覆盖率」：引文里 ≥70% 的字是否仍按顺序写在该行（只认 ≥3 字的命中块）。
+    引文被原文插了括号、或作者自己缩写（`tactics……观众看到的是…`）时主探针必断，靠这条兜住。
+  · 三类：相符（探针命中或覆盖率达标）／漂移（两者都不中）／无法比对（无引文、引文过短、未备份）。
+
+exit：④ 漂移 > 0 → 6（优先，好与 ①② 的 1 区分）；否则 ① 或 ② → 1（原有语义）；全过 → 0；③ 仅提示，不计入。
 """
 
 import argparse
@@ -23,6 +34,7 @@ import io
 import os
 import re
 import sys
+from difflib import SequenceMatcher
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SKILLS = os.path.join(ROOT, "skills")
@@ -168,13 +180,168 @@ def parse_numbers(expr):
     nums = []
     for part in re.split(r"[,，]", expr):
         part = part.strip()
-        m = re.match(r"^(\d+)(?:\s*[-\u2013\u2014]\s*(\d+))?$", part)
+        m = re.match(r"^(\d+)(?:\s*[-–—]\s*(\d+))?$", part)
         if not m:
             continue
         lo = int(m.group(1))
         hi = int(m.group(2)) if m.group(2) else lo
         nums.append(hi)  # 只核上界
     return nums
+
+
+# ── ④ 引文漂移：核对「引文」是否还写在引用的那一行 ──────────────────────────
+QUOTE_OPEN, QUOTE_CLOSE = "「", "」"
+PROBE_LEN = 20            # 主探针长度：引文核心前 20 字
+MIN_CORE = 6              # 核心短于此 → 无法比对
+MIN_BLOCK = 3             # 覆盖率只认 ≥3 字的有序命中块（零散单字不算）
+COVER_MIN = 0.7           # 覆盖率阈值：引文里 ≥70% 的字仍按顺序写在目标行
+WINDOW = 2                # 比对窗口向后多看 N 行（引文允许换行）
+DRIFT_EXIT = 6            # ④ 有漂移时的退出码（0/1/2 已被 正常/①②/参数错 占用）
+
+# 归一化时丢弃的字符：空白 + 全半角标点 + Markdown 符号
+_DROP = frozenset(
+    " \t\r\n\u3000\u00a0"                              # 空白
+    "*`#>|~^_=+-–—"                                    # Markdown/连接符号
+    "'\"‘’“”「」『』《》〈〉【】〔〕（）()[]{}｛｝"        # 引号 / 括号
+    "，,。.、；;：:！!？?／/·…％%＃＠＆＊＋＝｜\\/§$&@%"  # 全半角标点
+)
+# 引用后面的标签间隔：`§3.7「…」`、`:28｜「…」`（不跨到下一处引用：路径含字母/汉字，不在集合内）
+_GAP_RE = re.compile(r"[ \t§0-9.．,、:：|｜]{0,12}(?=「)")
+# 引用标签：剥掉再取探针（`原则 25` / `§一` / `症状表·` 是作者加的标注，不是被引原文）
+_LABEL_RE = re.compile(
+    r"^(?:§[\s0-9.．一二三四五六七八九十]*|原则\s*\d+|症状表|"
+    r"第[一二三四五六七八九十百]+[章节条]|详见|例如)"
+)
+
+
+def norm_text(s):
+    """归一化：全角→半角、去空白/标点/Markdown 符号、去圈号（①②）。"""
+    out = []
+    for ch in s:
+        o = ord(ch)
+        if 0xFF01 <= o <= 0xFF5E:          # 全角 ASCII
+            ch = chr(o - 0xFEE0)
+            o = ord(ch)
+        if ch in _DROP:
+            continue
+        if 0x2460 <= o <= 0x2473:          # ①-⑳
+            continue
+        out.append(ch)
+    return "".join(out)
+
+
+def quote_at(text, pos):
+    """从 pos 起取「…」，允许前面夹 `§3.7`／`｜` 这类标签；支持嵌套「」。
+
+    返回 (引文, 结束位置)；取不到返回 (None, pos)。
+    """
+    if pos < len(text) and text[pos] == QUOTE_OPEN:
+        start = pos
+    else:
+        m = _GAP_RE.match(text, pos)
+        if not m:
+            return None, pos
+        start = m.end()
+    depth = 0
+    for j in range(start, len(text)):
+        if text[j] == QUOTE_OPEN:
+            depth += 1
+        elif text[j] == QUOTE_CLOSE:
+            depth -= 1
+            if depth == 0:
+                return text[start + 1:j], j + 1
+    return text[start + 1:], len(text)
+
+
+def quote_core(q):
+    """剥掉引文开头的引用标签（§一／原则 25／症状表…）。"""
+    s = q.strip()
+    for _ in range(4):
+        s2 = _LABEL_RE.sub("", s).strip()
+        if not s2 or s2 == s:
+            break
+        s = s2
+    return s
+
+
+def parse_spans(expr):
+    """`131` / `117-118` / `203,258` → [(lo, hi), …]"""
+    spans = []
+    for part in re.split(r"[,，]", expr):
+        m = re.match(r"^(\d+)(?:\s*[-–—]\s*(\d+))?$", part.strip())
+        if not m:
+            continue
+        lo = int(m.group(1))
+        hi = int(m.group(2)) if m.group(2) else lo
+        spans.append((lo, hi))
+    return spans
+
+
+_LINES = {}
+
+
+def file_lines(fp):
+    """读文件行（带缓存，避免同一文件重复读）。"""
+    if fp not in _LINES:
+        try:
+            _LINES[fp] = io.open(fp, encoding="utf-8", errors="replace").read().splitlines()
+        except OSError:
+            _LINES[fp] = []
+    return _LINES[fp]
+
+
+def cover_ratio(nq, seg):
+    """引文有多少字仍按顺序出现在目标行里（只认 ≥MIN_BLOCK 字的命中块）。
+
+    比「连续子串命中」宽容：引文里被原文插了括号、或作者自己缩写了（tactics……观众看到的是…）
+    时，主探针必然断，但实质内容还在，这里按有序块占比判定。
+    """
+    if not nq:
+        return 0.0
+    sm = SequenceMatcher(None, nq, seg, autojunk=False)
+    got = sum(b.size for b in sm.get_matching_blocks() if b.size >= MIN_BLOCK)
+    return got / float(len(nq))
+
+
+def quote_verdict(q, fp, expr):
+    """核对一处引用：→ ("ok"|"drift"|"skip", info)。
+
+    ok    ：主探针命中，或有序块覆盖率达标（引文是节引/缩写/中间插了括号）
+    drift ：两者都不中 —— 该行已经不写这句话了
+    skip  ：无引文 / 引文过短 / 文件未备份（未备份已计入 ①）
+    """
+    if not q:
+        return "skip", {"why": "无引文"}
+    if not fp:
+        return "skip", {"why": "未备份"}
+    core = quote_core(q)
+    nc = norm_text(core)
+    if len(nc) < MIN_CORE:
+        return "skip", {"why": "引文过短"}
+
+    probe = nc[:PROBE_LEN]
+    lines = file_lines(fp)
+    actual, best = "", 0.0
+    for lo, hi in parse_spans(expr):
+        head = lo - 1
+        seg = norm_text("\n".join(lines[max(0, head):hi + WINDOW]))
+        if not actual and 0 <= head < len(lines):
+            actual = lines[head]
+        if probe in seg:
+            return "ok", {"cov": 1.0}
+        cov = cover_ratio(nc, seg)
+        best = max(best, cov)
+        if cov >= COVER_MIN:
+            return "ok", {"cov": cov}
+
+    where = 0
+    needle = nc[:12]
+    for i, ln in enumerate(lines, 1):
+        if needle in norm_text(ln):
+            where = i
+            break
+    return "drift", {"actual": actual, "cov": best, "where": where}
+
 
 
 def main():
@@ -185,7 +352,9 @@ def main():
     root = resolve_ruleset(_a.ruleset)
     files = live_yaml(root)
     missing, over, nofmt = [], [], []
+    drift = []                      # ④ (rel, item, path, expr, 引文, info)
     n_src = n_ref = 0
+    n_qok = n_qskip = 0
     for path in files:
         rel = os.path.relpath(path, ROOT).replace("\\", "/")
         item = None
@@ -219,6 +388,15 @@ def main():
                         continue
                     p, fpath = last
                     expr = mm.group(1)
+                # ④ 引文漂移：核对紧跟这处引用的「引文」是否还写在该行（未备份的已由 ① 计入，不再重复）
+                q, _ = quote_at(text, mm.end())
+                verdict, info = quote_verdict(q, fpath, expr)
+                if verdict == "drift":
+                    drift.append((rel, item, p, expr, q, info))
+                elif verdict == "ok":
+                    n_qok += 1
+                elif fpath:
+                    n_qskip += 1
                 for n in parse_numbers(expr):
                     n_ref += 1
                     if not fpath:
@@ -239,6 +417,9 @@ def main():
     print("① 未备份 %d 条 · ② 行号超界 %d 条 · ③ 无可核对引用 %d 条" %
           (len(missing), len(over), len(nofmt)))
     print("（③ 不计入退出码：多为「用户准则／实测经验」这类本来就没有技能原文的条目）")
+    print("④ 引文漂移 %d 条 · 引文相符 %d 条 · 无法比对 %d 条（共比对 %d 处引用）" %
+          (len(drift), n_qok, n_qskip, len(drift) + n_qok + n_qskip))
+    print("（④ 核的是「这一行是否还写着引号里那句话」；行号没超界但内容被改写／行号漂了，② 抓不到）")
 
     shown = 0
     for rel, item, p, expr in missing:
@@ -260,7 +441,24 @@ def main():
         print("  …… 明细只印前 %d 行，共 %d 条" %
               (DETAIL_CAP, len(missing) + len(over) + len(nofmt)))
 
-    return 1 if (missing or over) else 0
+    # ④ 明细单独一块，别打乱上面 ①②③ 的输出
+    for rel, item, p, expr, q, info in drift[:DETAIL_CAP]:
+        print("  [漂移] %s · %s → %s:%s" % (rel, item, p, expr))
+        print("        引文：%s…" % (q or "")[:20].replace("\n", " "))
+        actual = (info.get("actual") or "").strip() or "（空行）"
+        print("        实际：%s…" % actual[:20].replace("\n", " "))
+        if info.get("where"):
+            print("        （这句引文现位于第 %d 行）" % info["where"])
+    if len(drift) > DETAIL_CAP:
+        print("  …… 漂移明细只印前 %d 条，共 %d 条" % (DETAIL_CAP, len(drift)))
+
+    if drift:
+        print("（④ 有 %d 条漂移 → exit %d；①② 单独出现仍是 exit 1，两者同时出现时按 ④ 报 %d）"
+              % (len(drift), DRIFT_EXIT, DRIFT_EXIT))
+        return DRIFT_EXIT
+    if missing or over:
+        return 1                      # ① 未备份 / ② 行号超界：原有语义
+    return 0
 
 
 if __name__ == "__main__":
