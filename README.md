@@ -104,6 +104,47 @@ C 包 语法（写法＋分段）        1 次 AI → 改稿
 
 ---
 
+## 0.3 规则集：怎么换一套
+
+判据不再写死在代码里：跑的时候点名一套「规则集」（= 一整个目录），默认用 `rules_v2/`。
+
+**写法优先级（三个脚本一致，judge / pipeline / build_packs / step_run 同一套）**
+
+```
+--ruleset <名>          （命令行，最高）
+PROMPTGATE_RULESET=<>   （环境变量；step_run 逐层给子进程注入的就是它）
+rules_v2                （默认）
+```
+
+**名字怎么解析**：先看 `<HERE>/<名>/`（含 `packs/` 或 `L1_space/` 就算规则集），再看 `<HERE>/rulesets/<名>/`；两处都没有 → 打印 `【参数错】找不到规则集：<名>（可用：…）` 并 **exit 2**。绝对路径也认。
+
+**一个规则集长什么样**（与 `rules_v2/` 同构）
+
+```
+rulesets/<名>/
+├─ L1_space/ L2_acting/ L3_voice/ L4_storyboard/ L5_visibility/ L6_writing/ L8_segment/
+│     L*/  母规则，人改这一层（build_packs 的源）
+├─ packs/A.yaml B.yaml C.yaml     三包，由 build_packs.py 生成，不要手改
+└─ sub/武戏.yaml 配乐.yaml …      小层标签库（可选）
+```
+
+扫描时跳过：`_` 或 `.` 开头的目录（备份/合并目录）、`sub/`（标签库，按标签并入包，不单独跑）、以及**规则集根上散放的 `*.yaml`**（如 `META.yaml` 记的是这一套集的名字/条数/范围，不是判据）。
+
+**新集怎么建**
+
+```bash
+cp -r rules_v2 rulesets/myname            # 1. 拷一套同构目录
+# 2. 改 rulesets/myname/L*/ 里的 yaml（加/删/改判据）
+python build_packs.py --ruleset myname    # 3. 重生成 packs（不跑这步 packs 还是旧的）
+python pipeline.py --file <稿> --layers A --plan --ruleset myname   # 4. 先看判据数/遍数对不对（$0）
+```
+
+**换集必须 `--reset`**：`step_run.py` 起任务时把 `ruleset` 记进 `_step_state.json`，每层通过 `PROMPTGATE_RULESET` 注入；状态里记的集与本次不同 → 直接 **exit 2** 并要求 `--reset`（两套判据的结论不能混在一份进度里）。
+
+**当前默认集 = antidestroy_min（目录 `rules_v2/`）**：「只拦会拍废或说不清的东西」的最小判据集，A 32 / B 43 / C 11，合计 86 条；三包合计 10 个单元 / 172 条判据（含三层成员层重复计数）。范围与不判项写在 `rules_v2/META.yaml`。
+
+---
+
 ## 1. 三包各管什么
 
 | 包 | 成员层 | 管什么 | 条数 |
@@ -236,7 +277,7 @@ A 包判完 → 稿内 ## 判据上下文 写入【L1 已定】，内容是「A 
 ## 4. 规则放在哪（改规则只改一处）
 
 ```
-rules_v2/
+rules_v2/                               ← 默认规则集（详见 §0.3；别的集放 rulesets/<名>/）
 ├─ L1_space/ L2_acting/ L3_voice/ L4_storyboard/ L5_visibility/ L6_writing/ L8_segment/
 │     ↑ 母规则，人改这里
 ├─ sub/ 武戏 配乐 群像 续段.yaml        ↑ 小层规则库（必须带 owner）

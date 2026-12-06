@@ -40,9 +40,72 @@ LEDGER_PATH = os.path.join(HERE, "_run_ledger.json")
 UPSTREAM_PATH = os.path.join(HERE, "_上游上下文.md")
 TOKEN_PATH = os.path.join(HERE, "_run_token")
 DEFAULT_LAYERS = "L0,A,B,C,L7"   # 三包：A 事实(空间+演出) / B 拍摄(分镜+配音+可见集) / C 语法(写法+分段)
-# 七层模式：同一个源（rules_v2/<层>/）换分组跑，规则与三包逐字节相同，只适合单层调某一条时用
+# 七层模式：同一个源（<规则集>/<层>/）换分组跑，规则与三包逐字节相同，只适合单层调某一条时用
 SEVEN_LAYERS = "L0,L1,L2,L4,L3,L5,L6,L7,L8"   # 分镜(L4)在配音(L3)之前
 CANON = [x.strip() for x in DEFAULT_LAYERS.split(",")]
+
+# ── 规则集：CLI --ruleset > 环境变量 PROMPTGATE_RULESET > 默认 rules_v2 ──
+# 本脚本只负责「点名 + 记账 + 逐层注入」；真正的扫描在 judge/pipeline（两处同一套解析规则）。
+DEFAULT_RULESET = "rules_v2"
+RULESETS_DIR = os.path.join(HERE, "rulesets")
+
+
+def _looks_like_ruleset(path):
+    return (os.path.isdir(path)
+            and (os.path.isdir(os.path.join(path, "packs"))
+                 or os.path.isdir(os.path.join(path, "L1_space"))))
+
+
+def available_rulesets():
+    out = []
+    if _looks_like_ruleset(os.path.join(HERE, DEFAULT_RULESET)):
+        out.append(DEFAULT_RULESET)
+    for p in sorted(glob.glob(os.path.join(RULESETS_DIR, "*"))):
+        if _looks_like_ruleset(p):
+            out.append(os.path.basename(p))
+    return out
+
+
+def resolve_ruleset(name=None):
+    """规则集名 → 绝对路径；找不到打印【参数错】并 SystemExit(2)。"""
+    nm = (name or os.environ.get("PROMPTGATE_RULESET") or DEFAULT_RULESET).strip() or DEFAULT_RULESET
+    for cand in (os.path.join(HERE, nm), os.path.join(RULESETS_DIR, nm)):
+        if _looks_like_ruleset(cand):
+            return os.path.abspath(cand)
+    avail = available_rulesets()
+    print("【参数错】找不到规则集：%s（可用：%s）" % (nm, "、".join(avail) if avail else "无"))
+    raise SystemExit(2)
+
+
+def ruleset_label(name=None):
+    """规则集的可读名（状态里记这个：'rules_v2' / '_tmp_min' / 绝对路径的末段）。"""
+    nm = (name or os.environ.get("PROMPTGATE_RULESET") or DEFAULT_RULESET).strip()
+    if not nm:
+        return DEFAULT_RULESET
+    if os.path.isabs(nm):
+        return os.path.basename(os.path.normpath(nm)) or nm
+    return nm
+
+
+def _same_ruleset(a, b):
+    """两个规则集名是否指向同一目录（能解析就比绝对路径，解析不了退回比名字）。"""
+    if (a or DEFAULT_RULESET) == (b or DEFAULT_RULESET):
+        return True
+    try:
+        return resolve_ruleset(a) == resolve_ruleset(b)
+    except SystemExit:
+        return False
+
+
+def _ruleset_conflict(st, name):
+    """状态里这份任务用的规则集与本次要用的不同 → True（换集必须 --reset 重开任务）。
+
+    迁移：老状态没有 ruleset 字段时按默认集 rules_v2 算。
+    """
+    if not name:
+        return False
+    cur = (st or {}).get("ruleset") or DEFAULT_RULESET
+    return not _same_ruleset(cur, name)
 
 
 REGEX_ONLY = {"L0", "L7"}   # 只做正则的层（格式／语法），没有 AI 单元
@@ -563,6 +626,8 @@ def main():
     ap.add_argument("--workers", type=int, default=None)
     ap.add_argument("--reasoning", default="",
                     help="按包覆盖推理档位，如 B=high,C=medium（逐层透传给 pipeline/judge 的 PROMPTGATE_REASONING_MAP）")
+    ap.add_argument("--ruleset", default=None,
+                    help="规则集名（rulesets/<名> 或 <名>/；默认 rules_v2）。起任务后记进 state，换集必须 --reset")
     ap.add_argument("--skip-ai", action="store_true", help="只跑正则（免费测试）")
     ap.add_argument("--source", default=None, help="作者原话/原始信息文件（素材真值，随每层传给判断）")
     ap.add_argument("--brief", action="store_true", help="打印可直接粘给子代理的任务书")
@@ -602,6 +667,11 @@ def main():
             return 2
         print("【档位覆盖】%s" % os.environ.get("PROMPTGATE_REASONING_MAP", ""), flush=True)
 
+    # 规则集解析（--ruleset > PROMPTGATE_RULESET > rules_v2）：名字错在这里就 exit 2，之后逐层注入子进程
+    _rs_name = ruleset_label(a.ruleset)
+    _rs_dir = resolve_ruleset(a.ruleset)
+    os.environ["PROMPTGATE_RULESET"] = _rs_dir
+
     # --agent-env-check：只报环境与文档路径，不判稿、不发 AI（换环境的人上手第一条）
     if a.agent_env_check:
         _ok = _agent_env_ok()
@@ -635,6 +705,13 @@ def main():
         return 0
 
     st = load_state(strict=not a.force)
+
+    # 换集必须 --reset：状态里记的规则集与本次要用的不同 → 拒跑（两套判据的结论不能混在一份进度里）
+    if st and _ruleset_conflict(st, _rs_name):
+        print("【参数错·拒跑】这份任务用的是规则集 %s，本次要用的 %s 不同。"
+              "换集必须 --reset 重开任务（不要在同一条进度里换判据）。"
+              % ((st.get("ruleset") or DEFAULT_RULESET), _rs_name))
+        return 2
 
     # ---- 小层已改为「并入所属层」，不再有单独跑包的路径 ----
     if a.sub:
@@ -670,6 +747,7 @@ def main():
             print("※ 下面是【上一次任务】的进度，跟你现在要跑的稿无关。")
             print("  看某一份稿：python step_run.py --status --file <稿>")
         print("file   : %s" % st["file"])
+        print("规则集 : %s" % (st.get("ruleset") or DEFAULT_RULESET))
         print("层序   : %s" % ",".join(st["layers"]))
         print("进度   : 已跑 %d / 共 %d ｜ 已完成 %s"
               % (st["idx"], len(st["layers"]), ",".join(st["done"]) or "无"))
@@ -722,16 +800,17 @@ def main():
             try:
                 import yaml, glob as _g, io as _io
                 have = set()
-                for _p in _g.glob(os.path.join(HERE, "rules_v2", "**", "*.yaml"), recursive=True):
+                for _p in _g.glob(os.path.join(_rs_dir, "**", "*.yaml"), recursive=True):
                     if "_已合并" in _p or "_旧版" in _p:
                         continue
                     _d = yaml.safe_load(_io.open(_p, encoding="utf-8")) or {}
-                    _k = (_d.get("layer") or "").split()[0]
+                    _k = (_d.get("layer") or "").split()[:1]
                     if _k:
-                        have.add(_k)
+                        have.add(_k[0])
                 no_unit = [x for x in layers if x not in REGEX_ONLY and x not in have]
                 if no_unit:
-                    print("【启动自检·拒跑】这些层没有对应的 rules_v2 单元：%s" % ",".join(no_unit))
+                    print("【启动自检·拒跑】这些层没有对应的规则集 %s 单元：%s"
+                          % (_rs_name, ",".join(no_unit)))
                     return 9
             except Exception:
                 pass
@@ -747,6 +826,7 @@ def main():
             except Exception as _e:
                 print("【起新任务】清理遗留段失败：%s" % _e, flush=True)
             st = new_task(a.file, layers, a.passes, a.source, a.preset)
+            st["ruleset"] = _rs_name          # 记进 state：续跑/换集判据都看它
             st["tags"] = detect_tags(a.file)
             st["tags_done"] = []
             save_state(st)
@@ -921,6 +1001,7 @@ def main():
     tok = _new_token()
     env = dict(os.environ)
     env["PROMPTGATE_RUN_TOKEN"] = tok
+    env["PROMPTGATE_RULESET"] = _rs_dir      # 逐层注入：pipeline/judge 都按它找单元
 
     # 跑层前免费正则闸：当前文件硬错>0 就拒跑本层（不推进 idx）
     # L0 本身就是格式验证层，跑它不做前置闸（否则永远闸在 L0 自己身上）
@@ -979,6 +1060,7 @@ def main():
             pass
         print("【几何闸·放行】机位五数齐、关键高度在画内；数字已写入上游上下文", flush=True)
     print("\n========== 跑 %s （第 %d/%d 层）==========" % (lay, st["idx"] + 1, len(st["layers"])), flush=True)
+    print("【规则集】%s（%s）" % (st.get("ruleset") or DEFAULT_RULESET, _rs_dir), flush=True)
 
     # 小层：标签命中的规则并进本层（judge.unit_items 读这个 env，$0）
     env = dict(env)

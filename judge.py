@@ -51,9 +51,48 @@ except ImportError:
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULES_DIR = os.path.join(HERE, "rules")        # 老版：单规则/层，老命令 run/merge/verify 用
-UNITS_DIR = os.path.join(HERE, "rules_v2")     # 新版：判定单元，新命令 unit/units/merge-unit 用
 OUT_DIR = os.path.join(HERE, "out")
 REPORTS_DIR = os.path.join(HERE, "reports")
+
+# ── 规则集（判定单元所在目录）：CLI --ruleset > 环境变量 PROMPTGATE_RULESET > 默认 rules_v2 ──
+# 换一套判据不改代码：整套单元放进 <HERE>/<名>/ 或 <HERE>/rulesets/<名>/，跑的时候点名即可。
+# 新命令 unit/units/merge-unit 全部走 units_dir()，不再写死 rules_v2。
+DEFAULT_RULESET = "rules_v2"
+RULESETS_DIR = os.path.join(HERE, "rulesets")
+
+
+def _looks_like_ruleset(path):
+    """一个目录算规则集：含 packs/ 或 L1_space/（有实体单元，不是空骨架）。"""
+    return (os.path.isdir(path)
+            and (os.path.isdir(os.path.join(path, "packs"))
+                 or os.path.isdir(os.path.join(path, "L1_space"))))
+
+
+def available_rulesets():
+    """可用的规则集名（默认集 + rulesets/ 下各套），报错时列给人看。"""
+    out = []
+    if _looks_like_ruleset(os.path.join(HERE, DEFAULT_RULESET)):
+        out.append(DEFAULT_RULESET)
+    for p in sorted(glob.glob(os.path.join(RULESETS_DIR, "*"))):
+        if _looks_like_ruleset(p):
+            out.append(os.path.basename(p))
+    return out
+
+
+def resolve_ruleset(name=None):
+    """规则集名 → 绝对路径。先试 <HERE>/<名>，再试 <HERE>/rulesets/<名>；都没有 → exit 2。"""
+    nm = (name or os.environ.get("PROMPTGATE_RULESET") or DEFAULT_RULESET).strip() or DEFAULT_RULESET
+    for cand in (os.path.join(HERE, nm), os.path.join(RULESETS_DIR, nm)):
+        if _looks_like_ruleset(cand):
+            return os.path.abspath(cand)
+    avail = available_rulesets()
+    print("【参数错】找不到规则集：%s（可用：%s）" % (nm, "、".join(avail) if avail else "无"))
+    raise SystemExit(2)
+
+
+def units_dir():
+    """当前规则集目录（绝对路径）。所有单元扫描/加载都走它。"""
+    return resolve_ruleset()
 
 # 命名去重工具统一放 pipeline.py，两处共用（同秒重跑不再互相覆盖）
 try:
@@ -910,25 +949,31 @@ def cmd_verify(args):
 # ───────────────────────────── 单元模式 ─────────────────────────────
 
 def _rel_segs(path):
-    """path 相对 UNITS_DIR 的路径段（备份/合并目录靠它判）。"""
-    return os.path.relpath(path, UNITS_DIR).split(os.sep)
+    """path 相对当前规则集目录的路径段（备份/合并目录靠它判）。"""
+    return os.path.relpath(path, units_dir()).split(os.sep)
 
 
 def all_unit_files():
-    """新版单元只扫 UNITS_DIR，不碰老的 RULES_DIR。
+    """新版单元只扫当前规则集目录（units_dir()），不碰老的 RULES_DIR。
 
-    两处必须跳过的坑（跳不过就会重复判、计划翻倍）：
-      · 任何一段路径以 `_` 开头（`_bak_20261205_宽松判定/`、`_已合并/`、`_旧版/`）——
+    三处必须跳过的坑（跳不过就会重复判、计划翻倍、或直接崩）：
+      · 任何一段路径以 `_` 或 `.` 开头（`_bak_20261205_宽松判定/`、`_已合并/`、`_旧版/`、`.git/`）——
         备份不是活规则。只排 `_已合并`/`_旧版` 时 `_bak_…` 会被当活规则扫进来：
         老层 L1–L8 每层两份、--plan 合计 25 次（应为 11），真跑 `--layers L4`
         还会新旧两份规则一起跑。
       · `sub/` 是标签规则库（按标签并入 A/B/C 的条目），不是独立跑的单元；
         由 load_unit() 按名单独加载（selfcheck / 并入账 / PROMPTGATE_SUB_TAGS 用）。
+      · 规则集根上散放的 `*.yaml`（如别人在加的 `META.yaml`）是集元信息，不是单元 ——
+        扫进来 `layer` 为空，cmd_units 会在 `.split()[0]` 上 IndexError 崩掉。
+      · `packs/` 不跳过：三包（A/B/C）就是主线要跑的 3 个单元，跳了 --all 就没东西跑。
     """
+    root = units_dir()
     out = []
-    for p in glob.glob(os.path.join(UNITS_DIR, "**", "*.yaml"), recursive=True):
-        segs = _rel_segs(p)
-        if any(s.startswith("_") for s in segs):
+    for p in glob.glob(os.path.join(root, "**", "*.yaml"), recursive=True):
+        segs = os.path.relpath(p, root).split(os.sep)
+        if any(s.startswith(("_", ".")) for s in segs):
+            continue
+        if len(segs) < 2:          # 规则集根上的散放 yaml（META.yaml 等）不是单元
             continue
         if segs[0] == "sub":
             continue
@@ -938,7 +983,7 @@ def all_unit_files():
 
 def all_rule_files():
     """load_unit 能按名加载的全部规则文件 = 单元（老层 + 三包）+ 小层标签库。"""
-    return sorted(all_unit_files() + glob.glob(os.path.join(UNITS_DIR, "sub", "*.yaml")))
+    return sorted(all_unit_files() + glob.glob(os.path.join(units_dir(), "sub", "*.yaml")))
 
 
 def load_unit(name):
@@ -1332,9 +1377,9 @@ def cmd_run_unit(args):
                 continue
             if (d.get("layer") or "").startswith("SUB"):
                 continue
-            _has_packs = os.path.isdir(os.path.join(UNITS_DIR, "packs")) and \
+            _has_packs = os.path.isdir(os.path.join(units_dir(), "packs")) and \
                 any(os.path.basename(x) in ("A.yaml", "B.yaml", "C.yaml")
-                    for x in glob.glob(os.path.join(UNITS_DIR, "packs", "*.yaml")))
+                    for x in glob.glob(os.path.join(units_dir(), "packs", "*.yaml")))
             _lk = (d.get("layer") or "").split()[0]
             if _has_packs and _lk in ("L1", "L2", "L3", "L4", "L5", "L6", "L8"):
                 continue   # 切到三包后，成员层不再单独跑（避免与 A/B/C 重复）   # 小层包只由 step_run --sub 在标签命中时跑，--all 不许带跑
@@ -1742,6 +1787,8 @@ def main():
     # ── 单元模式（推荐）──────────────────────────────────────────
     p = sub.add_parser("units", help="列出所有判定单元（层/方向/条目数/适用条件）")
     p.add_argument("--reasoning", default="", help="按包覆盖推理档位，如 B=high,C=medium")
+    p.add_argument("--ruleset", default=None,
+                   help="规则集名（rulesets/<名> 或 <名>/；默认 rules_v2，也可用 PROMPTGATE_RULESET）")
     p.set_defaults(func=cmd_units)
 
     p = sub.add_parser("unit", help="跑一个判定单元，或 --all 跑全部适用单元")
@@ -1758,6 +1805,8 @@ def main():
     p.add_argument("--upstream-file", default="", help="上游层已定上下文文件（辅助判断，可选）")
     p.add_argument("--source-file", default="", help="作者原话/原始信息文件（素材真值，只作判据参考）")
     p.add_argument("--reasoning", default="", help="按包覆盖推理档位，如 B=high,C=medium")
+    p.add_argument("--ruleset", default=None,
+                   help="规则集名（rulesets/<名> 或 <名>/；默认 rules_v2，也可用 PROMPTGATE_RULESET）")
     p.set_defaults(func=cmd_run_unit)
 
     p = sub.add_parser("merge-unit", help="汇总单元结果，列出不通过项")
@@ -1777,6 +1826,10 @@ def main():
             print("【参数错】--reasoning 应写成 B=high,C=medium（可用档位：%s）"
                   % "/".join(VALID_REASONING))
             return 2
+
+    # 规则集解析（--ruleset > PROMPTGATE_RULESET > rules_v2）：写进 env，后面所有 units_dir() 都用它
+    if getattr(args, "ruleset", None):
+        os.environ["PROMPTGATE_RULESET"] = resolve_ruleset(args.ruleset)
 
     # 旧单规则通道已封：run/merge 直接进 cmd_* 打【拒用】并 exit 2。
     # 放在 token 闸之前，让拒用信息不被「缺 token」覆盖；token 闸只管 unit。

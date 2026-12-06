@@ -36,6 +36,48 @@ REPORTS_DIR = os.path.join(HERE, "reports")
 OUT_DIR = os.path.join(HERE, "out")
 LEDGER_PATH = os.path.join(HERE, "_run_ledger.json")
 
+# ── 规则集（判定单元目录）：CLI --ruleset > 环境变量 PROMPTGATE_RULESET > 默认 rules_v2 ──
+# 与 judge.py 同一套解析规则（两个脚本各留一份实现，避免互相 import 成环）。
+DEFAULT_RULESET = "rules_v2"
+RULESETS_DIR = os.path.join(HERE, "rulesets")
+
+
+def _looks_like_ruleset(path):
+    return (os.path.isdir(path)
+            and (os.path.isdir(os.path.join(path, "packs"))
+                 or os.path.isdir(os.path.join(path, "L1_space"))))
+
+
+def available_rulesets():
+    out = []
+    if _looks_like_ruleset(os.path.join(HERE, DEFAULT_RULESET)):
+        out.append(DEFAULT_RULESET)
+    for p in sorted(glob.glob(os.path.join(RULESETS_DIR, "*"))):
+        if _looks_like_ruleset(p):
+            out.append(os.path.basename(p))
+    return out
+
+
+def resolve_ruleset(name=None):
+    """规则集名 → 绝对路径；找不到打印【参数错】并 SystemExit(2)。"""
+    nm = (name or os.environ.get("PROMPTGATE_RULESET") or DEFAULT_RULESET).strip() or DEFAULT_RULESET
+    for cand in (os.path.join(HERE, nm), os.path.join(RULESETS_DIR, nm)):
+        if _looks_like_ruleset(cand):
+            return os.path.abspath(cand)
+    avail = available_rulesets()
+    print("【参数错】找不到规则集：%s（可用：%s）" % (nm, "、".join(avail) if avail else "无"))
+    raise SystemExit(2)
+
+
+def rules_dir():
+    """当前规则集目录（绝对路径）：单元（L*/）与三包（packs/）都在它下面。"""
+    return resolve_ruleset()
+
+
+def ruleset_name():
+    """当前规则集的名字（报告/日志用）。"""
+    return os.path.basename(rules_dir())
+
 
 def _ledger_sig(d):
     """台账防手改签名：对除 _sig 外的全部键值 hash（键排序，保证稳定）。"""
@@ -247,7 +289,7 @@ def _item_layer_map():
     except ImportError:
         yaml = None
     if yaml:
-        for path in sorted(glob.glob(os.path.join(HERE, "rules_v2", "**", "*.yaml"),
+        for path in sorted(glob.glob(os.path.join(rules_dir(), "**", "*.yaml"),
                                      recursive=True)):
             low = path.replace("\\", "/")
             if "/packs/" in low or "_bak" in low or "_已合并" in low or "_旧" in low:
@@ -1044,23 +1086,29 @@ CONDITIONAL = {
 
 
 def _is_live_unit(path):
-    """rules_v2 下的活单元：跳过任何 `_` 开头的路径段（备份/合并目录）和 sub/ 标签库。
+    """当前规则集下的活单元：跳过任何 `_`/`.` 开头的路径段（备份/合并目录）、`sub/` 标签库、
+    以及规则集根上散放的 `*.yaml`（META.yaml 之类，不是单元）。
 
     与 judge.all_unit_files() 同一判据 —— 否则 `--layers L4` 会把
     `_bak_…/L4_storyboard/` 一起当活规则跑（新旧两份同时跑）。
     """
-    segs = os.path.relpath(path, os.path.join(HERE, "rules_v2")).split(os.sep)
-    return not any(s.startswith("_") for s in segs) and segs[0] != "sub"
+    root = rules_dir()
+    segs = os.path.relpath(path, root).split(os.sep)
+    if any(s.startswith(("_", ".")) for s in segs):
+        return False
+    if len(segs) < 2 or segs[0] == "sub":
+        return False
+    return True
 
 
 def load_unit_meta():
-    """读出 rules_v2 下所有单元的元信息。"""
+    """读出当前规则集下所有单元的元信息（含 packs/ 的 A/B/C）。"""
     try:
         import yaml
     except ImportError:
         return []
     out = []
-    for path in sorted(glob.glob(os.path.join(HERE, "rules_v2", "**", "*.yaml"),
+    for path in sorted(glob.glob(os.path.join(rules_dir(), "**", "*.yaml"),
                                  recursive=True)):
         if not _is_live_unit(path):
             continue
@@ -1123,8 +1171,8 @@ def build_plan(meta, layers, passes_override, seg_count, integrate, preset, hist
 
 def print_plan(path, rows, total_calls, seg_count, workers, preset, layers_arg=None):
     print("========== 执行计划 ==========")
-    print("稿子：%s（%d 段）   方案：%s" % (os.path.basename(path), seg_count,
-                                            preset or "default"))
+    print("稿子：%s（%d 段）   方案：%s   规则集：%s"
+          % (os.path.basename(path), seg_count, preset or "default", ruleset_name()))
     print()
     print("%-11s %-7s %-24s %-5s %-4s %-5s %-5s %-5s %-9s %s" % (
         "层", "档位", "单元（同层并行）", "判据", "遍数", "必跑", "条件", "整合", "估入tok", "估出tok"))
@@ -1179,7 +1227,7 @@ def print_plan(path, rows, total_calls, seg_count, workers, preset, layers_arg=N
 def cmd_plan(args):
     meta = load_unit_meta()
     if not meta:
-        print("读不到 rules_v2/ 的单元，请检查目录")
+        print("读不到规则集 %s 的单元，请检查目录（%s）" % (ruleset_name(), rules_dir()))
         return 2
     raw = io.open(args.file, encoding="utf-8").read()
     seg_count = max(len([b for b in re.findall(r"```text\n(.*?)\n```", raw, re.S)
@@ -1211,6 +1259,8 @@ def main():
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--reasoning", default="",
                     help="按包覆盖推理档位，如 B=high,C=medium（低于 PROMPTGATE_REASONING，高于 PACK_REASONING）")
+    ap.add_argument("--ruleset", default=None,
+                    help="规则集名（rulesets/<名> 或 <名>/；默认 rules_v2，也可用 PROMPTGATE_RULESET）")
     ap.add_argument("--source-file", default="", help="作者原话/原始信息文件（素材真值，只作判据参考，不当稿子检查）")
     ap.add_argument("--seg", type=int, help="只跑第 N 段（1 起）")
     ap.add_argument("--whole", action="store_true",
@@ -1220,6 +1270,10 @@ def main():
     ap.add_argument("--rerun", action="store_true",
                     help="允许重跑已跑过的层（人工决定用；逐层流程禁止子代理使用）")
     args = ap.parse_args()
+
+    # 规则集解析（--ruleset > PROMPTGATE_RULESET > rules_v2）：写进 env，本进程与子进程（judge）同一套
+    if getattr(args, "ruleset", None):
+        os.environ["PROMPTGATE_RULESET"] = resolve_ruleset(args.ruleset)
 
     # 按包覆盖推理档位（--reasoning B=high,C=medium）：并进 env，本进程（_tier_of）与子进程 judge 同一套解析
     if getattr(args, "reasoning", ""):

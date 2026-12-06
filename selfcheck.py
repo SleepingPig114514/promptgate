@@ -491,6 +491,75 @@ check("--plan 整合层不计入总次数",
       _tot_one == 2 and _rows_one[0]["integrate"] == 1 and _rows_one[0]["judge_fixed"] == 2,
       "total=%d integrate=%d" % (_tot_one, _rows_one[0]["integrate"]))
 
+# 11 规则集参数化（--ruleset）：默认集不变；名字错 exit 2；临时集能换出不同判据数
+_rs_env_backup = os.environ.get("PROMPTGATE_RULESET")
+os.environ.pop("PROMPTGATE_RULESET", None)
+_rs_default = judge.units_dir()
+_rs_pk = {_k: len(yaml.safe_load(io.open(os.path.join(_rs_default, "packs", "%s.yaml" % _k),
+                                         encoding="utf-8"))["items"]) for _k in ("A", "B", "C")}
+check("规则集解析：默认 → rules_v2，A/B/C = 32/43/11",
+      os.path.basename(_rs_default) == "rules_v2"
+      and (_rs_pk["A"], _rs_pk["B"], _rs_pk["C"]) == (32, 43, 11),
+      "%s %s" % (os.path.basename(_rs_default), _rs_pk))
+_rs_units = judge.all_unit_files()
+_rs_items = sum(len((yaml.safe_load(io.open(_p, encoding="utf-8")) or {}).get("items") or [])
+                for _p in _rs_units)
+check("judge units 经新解析路径仍是 10 单元 / 172 判据",
+      len(_rs_units) == 10 and _rs_items == 172, "%d 单元 / %d 判据" % (len(_rs_units), _rs_items))
+os.environ["PROMPTGATE_RULESET"] = _rs_default     # env 也要能选到同一套
+check("PROMPTGATE_RULESET 指向绝对路径同样解析成功", judge.units_dir() == _rs_default)
+os.environ.pop("PROMPTGATE_RULESET", None)
+
+_r_bad = subprocess.run([sys.executable, "pipeline.py", "--file", "_zt/fight.md", "--plan",
+                         "--ruleset", "__no_such_set__"], capture_output=True, text=True,
+                        encoding="utf-8", errors="replace")
+check("--ruleset 不存在 → exit 2 且列可用集",
+      _r_bad.returncode == 2 and "【参数错】找不到规则集" in (_r_bad.stdout or "")
+      and "rules_v2" in (_r_bad.stdout or ""), "exit %d" % _r_bad.returncode)
+
+# 11c 临时集：结构同 rules_v2，只放 1 条 → --plan 判据数变小；验完删干净
+import shutil as _sh
+_tmp_set = os.path.join(ROOT, "rulesets", "_tmp_min")
+_tmp_row = _tmp_rc = None
+try:
+    os.makedirs(os.path.join(_tmp_set, "packs"), exist_ok=True)
+    io.open(os.path.join(_tmp_set, "packs", "A.yaml"), "w", encoding="utf-8").write(yaml.safe_dump({
+        "unit": "A 事实（临时最小集）", "layer": "A 事实", "layer_desc": "自检用：只 1 条",
+        "members": ["L1"], "applies_if": "always",
+        "items": [{"id": "tmp_only", "name": "唯一判据", "owner": "L1",
+                   "ask": "测试用：正文是否有 detailed_description。", "source": "用户·推论"}],
+        "output_format": "  1. 【唯一判据】<通过/不通过/不适用>\n",
+    }, allow_unicode=True, sort_keys=False))
+    _r_min = subprocess.run([sys.executable, "pipeline.py", "--file", "_zt/fight.md",
+                             "--layers", "A", "--plan", "--ruleset", "_tmp_min"],
+                            capture_output=True, text=True, encoding="utf-8", errors="replace")
+    _tmp_rc = _r_min.returncode
+    for _ln in (_r_min.stdout or "").splitlines():
+        if _ln.startswith("A 事实"):
+            _m_min = re.search(r"\s(\d+)\s+5\s+(\d+)\s+(\d+)\s+—", _ln)
+            _tmp_row = int(_m_min.group(1)) if _m_min else None
+            break
+    check("临时集 rulesets/_tmp_min --plan：exit 0、判据 1 条（默认集是 32）",
+          _tmp_rc == 0 and _tmp_row == 1, "exit %s / 判据 %s" % (_tmp_rc, _tmp_row))
+finally:
+    _sh.rmtree(_tmp_set, ignore_errors=True)
+    try:
+        os.rmdir(os.path.join(ROOT, "rulesets"))     # 验证用目录，空了就整个删掉
+    except OSError:
+        pass
+check("临时集已删干净（rulesets/_tmp_min 不存在）", not os.path.exists(_tmp_set))
+check("step_run：state 记 rules_v2，本次 rules_v2 → 不冲突",
+      step_run._ruleset_conflict({"ruleset": "rules_v2"}, "rules_v2") is False)
+check("step_run：state 记 rules_v2，本次 _tmp_min → 冲突（换集必须 --reset）",
+      step_run._ruleset_conflict({"ruleset": "rules_v2"}, "_tmp_min") is True)
+check("step_run：老 state 无 ruleset 字段 → 按默认集算（不误报冲突）",
+      step_run._ruleset_conflict({}, "rules_v2") is False and
+      step_run._ruleset_conflict({}, "_tmp_min") is True)
+if _rs_env_backup is None:
+    os.environ.pop("PROMPTGATE_RULESET", None)
+else:
+    os.environ["PROMPTGATE_RULESET"] = _rs_env_backup
+
 # 10e 档位覆盖：默认表 B=medium；--reasoning 按包覆盖；PROMPTGATE_REASONING 全盘优先
 _os_env_backup = {k: os.environ.get(k) for k in ("PROMPTGATE_REASONING", "PROMPTGATE_REASONING_MAP")}
 os.environ.pop("PROMPTGATE_REASONING", None)
