@@ -1,0 +1,15 @@
+name: antidestroy_min
+label_zh: 不毁片最小判据
+version: 0.1.0
+date: 2026-12-06
+counts:
+  A: 32
+  B: 43
+  C: 11
+  total: 86
+scope: |
+  只拦会拍废或说不清的东西（几何出画、切点收束、视角归属、命中拍数、关系变化、可指认性…）。
+  不判「好不好看」：构图美感、光影风格、招式选择、表演层次不在本集范围。
+coverage_note: |
+  对照 skills/ 里 16 个参考技能的原规则，本集只覆盖极小一部分（见 README 0.0.1）。
+  新增判据必须写 source: 指向 skills/ 原文行号，并过 check_sources.py 与 selfcheck 的出处核对。
