@@ -1,0 +1,52 @@
+# L2 演出 · 单元：动机与连接
+# 依据：ksr-director-plus/references/acting_craft.md（tactics「观众看到这个人在想」/ Business / Eye Life）
+#        ＋ ksrsdv7/references/camera_language.md:88（每拍从前一拍长出来·过渡写进正文）
+#
+# 为什么单立：现有「文戏」单元判的是「动作全不全、表演像不像」（可量化/重心/眼睛/情绪弧/战术单调…），
+# 没有一条问「这段动作，观众读不读得出为什么做、两个人是什么态度关系」。
+# 实测：抢肉→劝吃两拍各自成立，但中间缺态度信号，观众读不出动机——旧单元全判通过。
+
+unit: 演出·动机与连接
+layer: L2 演出
+layer_desc: "客观：每个行为的动机/态度有没有落成可见信号，相邻拍之间接不接得上"
+applies_if: always
+
+items:
+
+  - id: act_motive_legible
+    name: 行为动机要可读
+    source: ksr-director-plus/references/acting_craft.md:17「tactics——观众看到的是「这个人在想」」
+          ＋ ksr-director-plus/references/acting_craft.md:46「Business（手里有活）」
+          ＋ ksr-director-plus/references/acting_craft.md:90「Eye Life——这双眼睛平时在干什么」
+    ask: |
+      这一段里每个角色的核心行为，动机/态度有没有落成可指认的可见信号——
+      脸（表情变化）、眼（看对方/看手里的东西/看向画外某物）、手（活停不停、快慢）、
+      节奏（谁先谁后、停在哪一拍）？
+      判据：观众能不能从画面指出「他为什么这么做」「他对面那个人是什么态度」。
+      只有纯动作（伸手/夹走/放下/夹菜），没有任何态度信号，判不通过，并指出缺哪一类信号。
+      景别远到看不清脸和眼时，按手、节奏、先后判断。
+    fail_hint: 只有动作没有态度——观众看得见「做了什么」，读不出「为什么」
+    verify: null
+
+  - id: act_beat_link
+    name: 相邻拍要接得上（因果/回应）
+    source: ksrsdv7/references/camera_language.md:88「每拍从前一拍长出来，过渡过程写进正文」
+          ＋ ksr-director-plus/references/acting_craft.md:18「beats：每拍必须在行为上可见」
+    ask: |
+      相邻两拍，后一拍是否由前一拍引起或回应（他这么做了，所以对方那样反应）？
+      还是两件事各自成立、硬接在一起、中间没有由上一拍长出来的过渡？
+      例：A 抢了肉，B 的下一拍若是「眼睛跟着肉走／手护住盘」＝有连接；
+      若 B 只是「继续吃／没反应」＝两拍断了。
+      判不通过时，指出断在哪两拍之间、缺哪种回应。
+    fail_hint: 两拍各自成立但接不上——像两件事被剪在一起，不像一场戏
+    verify: null
+
+output_format: |
+  逐项输出，每项一行，严格按编号：
+  1. 行为动机要可读：<通过/不通过/不适用> | 证据：<原文> | 缺失：<缺哪类态度信号>
+  2. 相邻拍要接得上：<通过/不通过/不适用> | 证据：<原文> | 缺失：<断在哪两拍之间>
+
+  判「通过」时：证据 + 一行结论即可。
+  判「不通过」时：详细说缺什么、怎么改（给出可指认的可见信号）。
+  引不出原文的直接写「无证据」并按不通过处理。
+  ALL 两项都要输出，一项都不能省。

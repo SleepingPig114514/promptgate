@@ -1,0 +1,14 @@
+interface:
+  display_name: H3 实时三渲二画风
+  short_description: 为 H3 单图和视频复用二次元游戏实机式角色建模、分材质着色与实时场景光照
+  default_prompt: 用 $h3-realtime-toon-cgi 给这个角色写一段 H3 实时三渲二风格提示词。
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  products:
+  - chatgpt
+  - codex
+  - api
+  - atlas
+  allow_implicit_invocation: true
+

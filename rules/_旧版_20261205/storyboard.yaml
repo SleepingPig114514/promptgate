@@ -1,0 +1,150 @@
+# L4 分镜层规则
+# 依据：ksr-director-plus/references/ksr_principles.md 原则 25/35/148
+#        + 用户机位三数准则 + cinema-director/29_调度图圣经
+# 注意：本层有两条原先是「正则查关键词」的假检查（轴线同侧、三层画面），
+#       2026-12-05 查明它们只查字面、查不出真实成立与否，已改为 engine: ai。
+
+layer: storyboard
+layer_name: "L4 分镜"
+layer_desc: "拍摄：从哪拍/什么景别/怎么运/轴线/切点"
+
+rules:
+
+  # ── regex：形式与数值 ─────────────────────────────────────────────
+  - id: sb_table_exists
+    name: 分镜表存在且含景别·机位·运镜
+    engine: regex
+    pattern: '^\|[^|\n]*\|\s*\d+-\d+\s*\|'
+    source: "ksr-director-plus 原则 35"
+    fail_hint: 缺分镜表，或表里没写 景别·机位·运镜
+    hard: true
+
+  - id: sb_size_cross
+    name: 相邻镜景别必须跨档
+    engine: regex
+    pattern: '^\|\s*(\d{3})\s*\|\s*(\d+)-(\d+)\s*\|\s*([A-Z]{2,3})\b'
+    source: "ksr_principles.md:148 景别档绝对禁区"
+    fail_hint: "中景之后禁接中景或中近景（含同档）；相邻镜必须跨档或反向"
+    hard: true
+    check_note: |
+      提取每镜的景别代码后按 EWS<WS<MLS<MS<MCU<CU<ECU 排序比较。
+      (MS,MS)/(MCU,MCU)/(MS,MCU)/(MCU,MS) 是绝对禁区；
+      档位差 =1 只警告，不阻断。
+
+  - id: sb_frames_grid
+    name: 帧数必须在 17k+5 网格上且落在 56-362
+    engine: regex
+    pattern: '(\d{2,3})\s*帧'
+    source: "h3-prompt-guide 帧数与时长"
+    fail_hint: "124=17×7+5、192=17×11+5；合法区间 56-362"
+    hard: true
+
+  - id: sb_camera_five
+    name: 机位五数写死
+    engine: regex
+    pattern: '(?i)(dead cent(?:re|er)|front[- ]on|facing|\d+\s*degrees?\s*(?:to|off|from))'
+    source: "用户准则（2026-12-05）：机位水平方位角/俯仰角/高度/距离/焦段五项写死"
+    fail_hint: "五项缺一不可，缺了无法归因（看片时指不出「该 20 度你写成 45」）"
+    hard: true
+    check_note: |
+      五项分别匹配：
+        水平方位 HORIZ_CUE、俯仰 TILT_CUE、高度 HEIGHT_CUE、距离 DIST_CUE、焦段 LENS_CUE
+      中文写法也要认（成 N 度夹角／仰 N 度／低于头部／N 米）。
+
+  - id: sb_composition
+    name: 每个 [Shot] 要有构图词
+    engine: regex
+    pattern: '(?i)(dead cent(?:re|er)|centred|centered|negative space|rule of thirds|thirds|diagon|symmetr|off[- ]cent(?:re|er))'
+    source: "用户准则：构图四件套"
+    fail_hint: "缺构图词（dead centre／negative space／thirds／diagonal）"
+    hard: false
+    note: "只查有没有写；构得好不好看 AI 版 sb_three_layers"
+
+  - id: sb_cut_separate
+    name: 切点与叙事断点必须错开
+    engine: regex
+    pattern: '\[Shot [2-9]'
+    source: "用户规则（2026-12-05）：切镜头与切断不在同一点"
+    fail_hint: "切点前 160 字符出现收束句（settles/ends/this beat does one thing only）＝切点与断点重合"
+    hard: false
+    note: "半形式：能查「切点前有没有收束句」，查不出「切点是不是真的错开」——结果降级为提示"
+
+  - id: sb_cut_landing
+    name: 切点要写明落点
+    engine: regex
+    pattern: '(?i)(cuts? on|the cut lands on|the cut lands while|lands on that|lands while|when the shot cuts)'
+    source: "用户规则（2026-12-05）"
+    fail_hint: "切点必须写明落点（cuts on / cut lands on / when the shot cuts）"
+    hard: false
+    note: "半形式：查不出落点写对没写对"
+
+  # ── ai：语义判断（含两条原假检查）─────────────────────────────────
+  - id: sb_axis
+    name: 轴线是否一致（原假检查，改 AI）
+    engine: ai
+    ask: |
+      判断相邻两镜有没有跳轴。步骤：
+      ① 先看前镜有没有在画面里确立两人的左右关系。若前镜是单人正打、另一人只在画外，
+         则前镜并没有确立左右关系，后镜不存在「翻转」的问题。
+      ② 若前镜确立了左右，检查后镜的主体左右顺序是否与前镜一致。
+      ③ 检查机位变化是否跨过两人之间的连线（180° 线）。
+      注意：正文里写 different axis 不等于越轴——要判的是实际机位关系。
+    evidence_required: 引两镜各自的机位句与主体位置句
+    fail_hint: 后镜主体左右顺序与前镜相反，且前镜已确立左右关系
+    source: "ksr 原则 25 + 用户轴线准则；2026-12-05 实测：原正则只查「不越轴」三个字，判不出真越轴"
+    hard: true
+
+  - id: sb_three_layers
+    name: 三层画面是否真的三层（原假检查，改 AI）
+    engine: ai
+    ask: |
+      正文是否真的写出三层：前景（虚焦的物件：杯沿／肩膀／栏杆）、
+      焦点层（主体）、背景（虚焦的环境）？
+      如果 foreground 与 background 形容的是同一个东西，或者只有两层，算不合格。
+      景别是 MCU 及以下（人很近）时前景可以只是虚焦的肩或餐具，仍要存在。
+    evidence_required: 分别引前景句、焦点句、背景句
+    fail_hint: 三个词都有但指的是同一个东西——实际只有一层
+    source: "用户准则 ＋ h3-prompt-writing 前景必须有层次；2026-12-05 实测原正则只查三个词在不在"
+    hard: false
+
+  - id: sb_space_fit
+    name: 机位能否装下写到的动作
+    engine: ai
+    ask: |
+      分镜声明的机位（景别/距离/焦段/高度）能否同时装下正文写到的所有主体与动作？
+      计算：该焦段在 16:9 画幅下的水平与垂直视野，在声明距离处覆盖多少米；
+      再对照正文里主体的实际尺寸与位置，判断有没有主体被裁掉、动作落出画面。
+      前提已给定：35mm 按全画幅等效、画幅 16:9，不要猜其他传感器尺寸。
+    evidence_required: 引正文里那句动作描述
+    fail_hint: 主体尺寸/动作落点超出画面覆盖范围；或前后景深差过大无法同时合焦
+    source: "用户准则 ＋ tools/framing_calc.py；2026-12-05 实测抓到「MLS 站姿占 92% 画高」"
+    hard: true
+
+  - id: sb_visible_action
+    name: 写的动作这个景别拍不拍得到
+    engine: ai
+    ask: |
+      正文写了哪些动作？逐条判断这些动作发生的高度与位置，是否落在该景别的画面内。
+      注意：CU/ECU 只到面部与上胸，桌面高度、腰部以下、脚下都会出画。
+      用 50mm／1.2 米举例：16:9 画幅竖向约 0.49 米，坐姿眼高 1.2 米时画框约覆盖 0.95–1.45 米。
+    evidence_required: 引具体动作句
+    fail_hint: 动作发生在画面覆盖范围之外（如 MCU 写桌沿动作、CU 写手部动作）
+    source: "用户准则；2026-12-05 实测抓到「MCU 拍不到桌沿那只手」"
+    hard: true
+
+  - id: sb_scheduling_diagram
+    name: 调度图六要素
+    engine: ai
+    ask: |
+      如果本稿声明了空间视图或走位，检查是否体现六要素：
+      场景框、人物走位、机位位置、灯位、轴线、标尺（人或物作参照）。
+      未声明空间视图时，判「不适用」。
+    evidence_required: 引空间描述句
+    fail_hint: 缺走位或机位位置——分镜之间空间关系接不上
+    source: "cinema-director/references/29_调度图圣经_文字版站位灯位机位图.md"
+    hard: false
+
+output_format: |
+  <规则名>：<通过/不通过/不适用> 证据：「<原文逐字引用>」理由：<一句话>
+  引不出原文的直接写「无证据」并按不通过处理。
+  几何判断必须给出算出来的数值（覆盖多少米、主体占多少）。

@@ -1,0 +1,21 @@
+# ---- 用户内容：一律不传 ----
+out/
+reports/
+_exp/
+_archive/
+_zt/
+_prev/
+*.log
+_selfcheck_*.log
+
+# ---- 运行态 ----
+_step_state.json
+_run_ledger.json
+_上游上下文.md
+__pycache__/
+*.pyc
+
+# ---- 有上游、不随包分发（详见 skills/来源清单.md） ----
+skills/cinema-director/
+skills/fight-video-create/
+skills/cinematic-storyboard-design/

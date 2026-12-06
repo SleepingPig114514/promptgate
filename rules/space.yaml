@@ -1,0 +1,50 @@
+# L1 空间层规则
+# 依据：用户「空间建立」准则 —— 不先定空间就不知道镜头里该有什么
+# 工具：tools/framing_calc.py 算机位可见集
+# 注意：正则两条只查「写了没」；「空间对不对」交给 ai 一条。
+
+layer: space
+layer_name: "L1 空间"
+layer_desc: "客观：场上几个主体、各在哪、朝哪、多大"
+
+rules:
+
+  # ── regex：存在性 ─────────────────────────────────────────────────
+  - id: sp_subject_def
+    name: 主体定义齐全
+    engine: regex
+    pattern: '<Subject (\d+)>\s+is\b'
+    source: "h3-prompt-guide §7（subject_definitions）"
+    why_closed: "结构固定：<Subject N> is ...，N 是数字，is 是固定词；中文块用「是」。两种都能列完。"
+    fail_hint: 缺 subject_definitions——没有空间就不知道镜头里该有什么
+    hard: true
+    check_note: |
+      只从 subject_definitions 块里数（正文里的「<Subject 1> is the focus」不算）。
+      中文块「<Subject N> 是」，也要认。
+
+  # ── ai：描述性，列不完 ───────────────────────────────────────────
+  - id: sp_model_consistent
+    name: 空间摆位是否自洽
+    engine: ai
+    ask: |
+      从 subject_definitions 与正文提取空间信息，判断这几点：
+      ① 场上到底有几个人/物？各自在哪（桌子哪一边、谁在谁的左手边）？
+      ② 各自朝哪（面朝对方／面朝桌子／侧身）？
+      ③ 各自身高与姿态（坐着／站着，坐下时头顶约 1.25 米、站着约 1.7 米）？
+      ④ 道具在谁手边、在桌面哪一侧？
+      ⑤ 前后两段之间，人的位置有没有莫名移动？
+      有任何一项矛盾或缺失，指出具体冲突。
+      并指出：按这个空间，这个机位实际能拍到谁（结合机位距离与焦段）。
+    evidence_required: 逐项引原句；算出这个机位能拍到谁
+    fail_hint: 空间摆位前后矛盾，或机位与空间不匹配
+    source: "用户准则（空间建立）＋ tools/framing_calc.py"
+    why_ai: "「在桌子哪一边」「朝哪」的表述完全开放（across the table / on the far side / facing away…），列不完。"
+    hard: true
+
+output_format: |
+  判定：<通过/不通过/不适用>
+  证据：「<原文逐字引用>」
+  理由：<说清为什么判这个结果，需要多少写多少>
+  缺失：<不通过时具体缺什么；通过则写「无」>
+
+  空间判断必须给出具体位置关系（谁在谁的哪一侧），不许说「空间合理」。

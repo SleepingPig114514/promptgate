@@ -1,0 +1,42 @@
+# L6 写法 · 单元：画风
+# 依据：h3-realtime-toon-cgi（三渲二五层）
+#
+# 为什么独立成一个单元：不同画风的规则体系完全不同（三渲二 vs 写实 vs 水墨），
+# 混在一起判会互相污染。本文件是三渲二版；换片型时改 applies_if 或另立文件。
+
+unit: 画风（三渲二）
+layer: L6 写法
+layer_desc: "表达：画风五层写没写、方向对不对"
+applies_if: toon_style
+applies_hint: "检测到 cel-shaded / toon / real-time 3D / 三渲二 时跑"
+
+items:
+
+  - id: style_five_layers
+    name: 画风五层
+    source: h3-realtime-toon-cgi/references/rendering.md:16「二分与固有色色块」／:18「轮廓与内线」／:19「材质与细节」
+          ＋ h3-realtime-toon-cgi/SKILL.md:28「固有色与有色暗部」／:29「形体靠明暗分离,线只作结构线」
+          ＋ h3-realtime-toon-cgi/SKILL.md:14「逐项推导视觉写法：外形结构和曲线 → 固有色及明暗分组 → 描边、细节密度和材质高光 → 场景主光、补光、投影和反射」
+    ask: |
+      检查画风是否写清五层（本片是 real-time 3D toon-shaded game render）：
+      ① 风格定位：real-time 3D toon-shaded game render
+         （不是 3D-to-2D，不是纯 2D，不是赛璐璐动画）
+      ② 明暗分组：成组的亮面与暗面（light and shadow groups / banded shading），
+         不是渐变过渡
+      ③ 固有色＋有色暗部：暗部保留物体本色偏冷，不是加黑压暗
+      ④ 结构线：交叠处有细结构线（structure line at overlaps）
+      ⑤ 统一光向：角色与环境共享同一个主光方向
+      逐层判「有／无」，缺哪层指出。并检查方向有没有写反
+      （写 3D-to-2D 是错的，应该是 real-time 3D 卡通渲染，不是把三维拍扁成二维）。
+    fail_hint: 五层缺项，或方向写反（3D-to-2D）——会让模型给出普通动漫风
+    verify:
+      require_any:
+        - name: 画风定位
+          pattern: '(?i)(cel[- ]shad|toon|real[- ]time 3d|三渲二)'
+
+output_format: |
+  逐项输出：
+  1. 画风五层：<通过/不通过/不适用> | 五层：<逐层 有/无> | 证据：<原文> | 缺失：<哪层缺／方向对不对>
+
+  必须逐层列，不能整体说「画风对」。
+  判「通过」时：五层列全 + 一行结论。判「不通过」时：说清缺哪层、该补什么句。

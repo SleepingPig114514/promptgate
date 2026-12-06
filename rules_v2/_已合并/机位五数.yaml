@@ -1,0 +1,48 @@
+# L4 分镜 · 单元：机位五数
+# 依据：用户准则（2026-12-05）机位水平方位角/俯仰角/高度/距离/焦段五项写死
+#
+# 为什么独立：这条不判「装不装得下」（那是几何组），只判「参数齐不齐、有没有自相矛盾」。
+# 实测抓到过真矛盾：eye level 与 tilted 2 degrees down 同时写（eye level 就是 0 度）。
+
+unit: 机位五数
+layer: L4 分镜
+layer_desc: "拍摄：五数齐不齐、有没有互相矛盾"
+applies_if: always
+
+items:
+
+  - id: sb_camera_five
+    name: 机位五数写死
+    ask: |
+      每个 [Shot] 是否写清五项？
+      ① 水平方位角：与场景某条线成多少度，或 dead centre on <Subject N>
+      ② 俯仰角：tilted N degrees up/down，或 eye level
+      ③ 高度：镜头在什么高度（眼平／胸高／腰高／具体米数／低于头部）
+      ④ 距离：距主体或距桌边多少米
+      ⑤ 焦段：多少 mm
+      逐镜列出五项，缺哪项写「缺」。
+
+      额外检查自相矛盾：
+      · eye level 与 tilted N degrees down 同时出现（eye level 就是 0 度，不能再俯）
+      · 水平方位角与"正对/侧身"的描述冲突
+      · 距离与景别不匹配（3.2 米写 MCU）
+    fail_hint: 五项缺一不可，缺了无法归因；有矛盾项必须指出
+    verify:
+      require_all:
+        - name: 水平方位
+          pattern: '(?i)(dead cent(?:re|er)|front[ -]on|facing|\d+\s*degrees?\s*(?:to|off|from)|成\s*\d+\s*度|度夹角|正右方|正前方)'
+        - name: 俯仰
+          pattern: '(?i)(tilt\w*\s*\d+\s*degrees?|eye level|high angle|low angle|overhead|仰\s*\d+\s*度|俯\s*\d+\s*度|平视)'
+        - name: 高度
+          pattern: '(?i)(eye level|waist height|chest height|knee height|\d+(?:\.\d+)?\s*metres? (?:high|up|above)|sits? (?:below|above) the head|below the head|above the head|低于头部|高于头部|腰部高度|齐胸|齐眉)'
+        - name: 距离
+          pattern: '(?i)(\d+(?:\.\d+)?\s*met(?:re|er)s?\b|\d+(?:\.\d+)?\s*米)'
+        - name: 焦段
+          pattern: '(?i)(\d{2,3}\s*mm)'
+
+output_format: |
+  逐项输出：
+  1. 机位五数写死：<通过/不通过> | 五数：<逐镜列五项> | 矛盾：<有则列出> | 缺失：<一句话>
+
+  判「通过」时：五项列全 + 一行结论即可。
+  判「不通过」时：说清缺哪项、或哪两项矛盾。

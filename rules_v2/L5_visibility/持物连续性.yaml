@@ -1,0 +1,144 @@
+unit: 持物连续性
+layer: L5 可见集
+layer_desc: 拍摄：手里的东西从哪来、给谁、跨段还在不在
+applies_if: always
+mode: whole
+items:
+- id: vis_hold_continuity
+  name: 持物连续性
+  source: short-drama-storyboard/references/blocking-playbooks.md:162「SHT-13 · reviewed_invariant」 「逐句核对人物、手持物和阵营，避免自然语言提示词因重复段落把同一角色写进两个互斥位置」
+  ask: '正文里出现的实物（叉子／筷子／杯子／碗／盘子／刀／书／灯／手机等），逐个追踪：
+
+    ① 它从哪来（原本在桌上／被人拿着／从画外带入）？
+
+    ② 谁拿着它？左手还是右手？
+
+    ③ 到这一段结束时它在哪（还在手上／放到桌上／被带走）？
+
+    ④ 与上一段相比有没有凭空出现或凭空消失？
+
+    ⑤ 与同一场里其他描述有没有矛盾（比如写了「桌上空无一物」却又有叉子）？
+
+    有任何一件东西交代不清或前后矛盾，判不通过，指出是哪一件、矛盾在哪。
+
+    '
+  fail_hint: 持物凭空出现或消失——观众会看到叉子自己换手
+  verify: null
+  spec: 可见集
+- id: vis_subject_count
+  name: 正文主体数不超声明
+  source: h3-prompt-guide/SKILL.md:59「段内编号连续：同一段内部，<Subject N> 从 1 起连续编号，一旦赋义，全段不得改义」 ＋ h3-prompt-guide/SKILL.md:178-179「动作的发出者与承受者，必须写成明确的 <Subject N>」／「全参考模式：<Subject N> 在 subject_definitions 中定义」 ——「正文主体数不能多于这个机位能拍到的人数」为【用户·推论】（画框逻辑），技能文件中未找到直接条款
+  ask: '数一下：subject_definitions 里声明了几个主体？正文提到了几个 <Subject N>？
+
+    正文提到的主体如果多于这个机位声明能拍到的（看谁在画框内），
+
+    说明有画外角色被写进了画面，判不通过。
+
+    '
+  fail_hint: 正文明写的主体比这个机位能拍到的人多——会把画外角色掰进画面
+  verify: null
+  spec: 可见集
+- id: vis_asset_bind
+  name: 资产绑定
+  source: h3-prompt-guide/SKILL.md:57「外部映射声明：每段提示词给出前，必须在框外用中文列出【本段工作流用图映射声明】，逐条写明哪张原图对应 <Picture 1>、哪张对应 <Picture 2>，可附主体对应关系」 ＋ h3-prompt-guide/SKILL.md:58「单段独立重置：本段只用到原图 3 和原图 5，那么它们就是 <Picture 1> 与
+    <Picture 2>，对应主体就是 <Subject 1> 与 <Subject 2>。严禁使用全局编号」 ＋ h3-prompt-guide/SKILL.md:66-67 示例「原图 3（人物近景）→ <Picture 1> → <Subject 1>」
+  ask: '检查每个 <Picture N> 引用：它是否挂在某个 <Subject M> 的定义里？
+
+    没挂在任何主体定义里的图，说明拿错图或图没对应上人，判不通过。
+
+    '
+  fail_hint: 图没绑定到主体——拿错图生成
+  verify: null
+  spec: 可见集
+- id: vis_no_clinch
+  name: 防穿模（禁复杂肢体纠缠）
+  source: h3-prompt-guide/SKILL.md:207「### 3.9 防穿模」 :209「禁止 AI 难以生成的复杂肢体纠缠：地面柔术、背身过肩摔、多人扭打成一团、手指交扣拉扯」 :210「用以下方式替代：能量爆发震飞、冲击波推开、硬切到结果、局部特写（拳、靴、刀锋）代替全身接触、武器格挡代替擒抱」 :211「交锋写清"接触点 + 受力方向 + 位移结果"，避免"缠斗""扭在一起"这类不可执行的描述」
+  ask: '正文有没有写 AI 难生成的复杂肢体纠缠？
+
+    禁区：地面柔术、背身过肩摔、多人扭打成一团、手指交扣拉扯、缠斗、扭在一起 → 判不通过。
+
+    合格的交锋必须写清三样：接触点 + 受力方向 + 位移结果。
+
+    替代方案：能量震飞、冲击波推开、硬切到结果、局部特写（拳/靴/刀锋）、武器格挡。
+
+    '
+  fail_hint: 写了缠斗/扭打——模型一定会穿模
+  verify: null
+  spec: 可见集
+- id: vis_offscreen_hand_owner
+  name: 画外入画的手/物必须绑主体（三件套＋正向点数）
+  scope: 归属
+  owner: L5
+  spec: 归属
+  source: h3-prompt-writing/references/ownership-and-dialogue.md:5-15「① 画外的人伸手进画，必须把手绑给具体主体」
+  ask: '本段有没有「画外的人伸手进画／有东西从画外进画」？
+
+    若有，必须写三件套，缺一即不通过：
+
+    · **归属**：`the left glove of <Subject N>`（哪个主体的哪只手/物）；
+
+    · **可见范围**：`only the glove, the sticks and a short cuff of the sleeve inside the frame`；
+
+    · **进入边与方向**：`from beyond the lower right edge`。
+
+    并且要有一句**正向点数**（例：`Exactly three hands are in frame in this shot: the right glove and the left glove of <Subject 1>, and the left glove of <Subject 2>`）。
+
+    技能原文记录的失败：只写 `a second pair of chopsticks comes in from beyond the lower right edge`，模型会给这双手编一个主人——**成片第一镜多出一只手**。否定句（不许出现多余的手）不可代替正向点数。'
+- id: vis_pov_camera_owner
+  name: 机位落在某人座位上＝POV，必须写出来
+  scope: 归属
+  owner: L5
+  spec: 归属
+  source: h3-prompt-writing/references/ownership-and-dialogue.md:17-20「② 机位落在某人座位上」
+  ask: '机位是否架在某个角色的座位上（桌对面／床边／车后座）？
+
+    若是，正文必须写 `[Shot N] is the point of view of <Subject N>`，并交代该主体以什么形式入画（完全不入画／只有一只手套／半边肩）。
+
+    只写 `Subject N stays out of frame` → 判不通过：模型不知道这支镜头就是那个人的眼睛，会把视点主人的手记到画面里的人身上。'
+- id: vis_posture_constant
+  name: 一镜内的身体朝向写成全程不变项
+  scope: 姿态连续性
+  owner: L5
+  spec: 归属
+  source: h3-prompt-writing:1188「姿态连续性：一个身体在一个镜头里的朝向，写成全程不变项」
+  ask: '本段每个主体在这个镜头内的**身体朝向**，有没有写成一句全程不变的事实（例：`the chest of <Subject 1> stays square to the table for the whole shot`）？
+
+    只写某一时刻的朝向、或中途换朝向而不写明转折点 → 判不通过：模型会在镜内把人物转身。'
+- id: vis_face_lock
+  name: 角色一致性：脸只认参考图
+  scope: 治变脸
+  owner: L5
+  spec: 归属
+  source: cinema-director/references/90_实战手册_产线Lite.md:28｜「三、图先行与角色一致性(治变脸)」
+  ask: '`subject_definitions` 里每个主体是否明确「只认 <Picture N>，外观不得漂移」，并逐项锁死外观（发型/发色/服装/配饰/体型）？
+
+    只写性格或气质、没锁外观 → 判不通过：模型会按文字自由重设计，成片变脸。'
+- id: own_action_chain_five
+  name: 动作链五项：谁把什么从哪拿到哪（引技能原文④）
+  scope: 归属
+  owner: L5
+  spec: 归属
+  source: h3-prompt-writing/references/ownership-and-dialogue.md:34-36「④ 改任何一句都要回读『谁把什么从哪拿到哪』」
+  ask: '【技能原文】压句、补约束、改名次时最易丢的是动作的起点与终点（「越过桌面」「进的是对面那只碗」）。只剩 `closes on the slice` 时，模型完全可以在自己面前夹。改完逐句问：**主体、动作、对象、起点、终点五项还在不在。**
+
+    按原文判：逐条动作句检查五项是否都在——
+
+    ① 主体（谁的手，点名到 `<Subject N>` 与左/右）；② 动作（夹/拿/放/递）；③ 对象（那片肉、那碗饭）；④ 起点（从哪只碗、从画框哪一侧、隔着多远）；⑤ 终点（到谁面前、停在哪个高度）。
+
+    缺任何一项 → 不通过，缺哪项说哪项；改法给可粘英文，把起点写成 `out of the bowl of <Subject 1> across the table` 这类具名写法。'
+output_format: '逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；
+
+  **不要引用证据原文**，不通过只写「缺失：≤15 字」；引不出原文写「无证据」并按不通过处理。
+
+  1. 【持物连续性】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  2. 【正文主体数不超声明】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  3. 【资产绑定】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  4. 【防穿模（禁复杂肢体纠缠）】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  '
+retired:
+- id: prop_identity
+  reason: 导演 2026-12-06：未经要求不许自造规则。技能里没有对应原文，故撤。
