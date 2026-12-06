@@ -1209,6 +1209,8 @@ def main():
                     help="内置方案：default/fast/full/critical")
     ap.add_argument("--plan", action="store_true", help="只打印计划，不执行")
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--reasoning", default="",
+                    help="按包覆盖推理档位，如 B=high,C=medium（低于 PROMPTGATE_REASONING，高于 PACK_REASONING）")
     ap.add_argument("--source-file", default="", help="作者原话/原始信息文件（素材真值，只作判据参考，不当稿子检查）")
     ap.add_argument("--seg", type=int, help="只跑第 N 段（1 起）")
     ap.add_argument("--whole", action="store_true",
@@ -1218,6 +1220,18 @@ def main():
     ap.add_argument("--rerun", action="store_true",
                     help="允许重跑已跑过的层（人工决定用；逐层流程禁止子代理使用）")
     args = ap.parse_args()
+
+    # 按包覆盖推理档位（--reasoning B=high,C=medium）：并进 env，本进程（_tier_of）与子进程 judge 同一套解析
+    if getattr(args, "reasoning", ""):
+        try:
+            import judge as _jr
+            if not _jr.set_reasoning_map(args.reasoning):
+                print("【参数错】--reasoning 应写成 B=high,C=medium（可用档位：%s）"
+                      % "/".join(_jr.VALID_REASONING))
+                return 2
+        except ImportError:
+            print("【参数错】--reasoning 需要 judge.py 在同目录")
+            return 2
 
     # 参数闸（先于所有闸门）：--layers 有未知层名直接 exit 2。
     # plan 与真跑都走这里，不再「匹配不上就出空计划 exit 0」。

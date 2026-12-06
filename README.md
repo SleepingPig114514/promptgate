@@ -337,13 +337,16 @@ python selfcheck.py             # 工具自身不变式
 
 ## 6.1 分层档位（2026-12-06 定，有实测依据）
 
-**只用两档：`none` 或 `high`。`low` 停用。**
+**主用两档：`none` 或 `high`（B 包默认降到 `medium`，见下）。`low` 停用。**
 
 | 包 | 档位 | 遍数 | 实测 | 理由 |
 |---|---|---|---|---|
 | A 事实 | `none` | 5（热1＋并行4） | 32 s / 入 74.4k · 出 5.4k（5 遍合计） | 判定是二值核对，high 不提高准确率（净输出同为 ~900 token，high 只是更慢），只改「不适用」判定 |
-| B 拍摄 | `high` | 1 | 120 s / 入 17.9k · 出 2.2k | 跨镜连推与装配是推理真干活处；none 系统性看不到，多遍补不了 |
+| B 拍摄 | `medium` | 1 | 120 s / 入 17.9k · 出 2.2k | 跨镜连推与装配是推理真干活处；none 系统性看不到，多遍补不了。默认 medium 是渠道兼容（见下），实测最准仍要 high |
 | C 语法 | `none` | 5（热1＋并行4） | 入 45k / 出 2.5k / 约 25 秒（单遍基准：入 8,932 / 出 492 / 12 秒） | 形式项，二值核对；单遍有随机噪声，靠多遍压 |
+
+> **B 为什么默认 medium**：本机 deepseek 实测建议 `--reasoning B=high`；默认写 medium 是为了换到只有 low/medium/xhigh 的渠道时不报错（部分渠道如百炼不认 `high`）。
+> 按包点名覆盖：`python pipeline.py --file <稿> --layers B --plan --reasoning B=high`（可逗号多项，如 `--reasoning B=high,C=medium`）。优先级：`PROMPTGATE_REASONING`（全盘）> `--reasoning`／`PROMPTGATE_REASONING_MAP`（按包）> 本表 > 兜底。
 
 > token 取 `out/units_*.json` 里最近一份同层实测（A/C 是 5 遍合计，B 单遍）；时间沿用原记录。**只报 token，不报钱**——单价按你自己的渠道换算。
 
@@ -384,7 +387,7 @@ python selfcheck.py             # 工具自身不变式
 
 **警告：同档自身也有噪声。** 同一 `none` 档连跑三次，56 条里 42 条三遍全同，14 条在「通过/不通过」之间摇摆（`cut_landing`、`vis_posture_constant`、`comp_ratio`、`wu_variation` 等）。所以「两次不一致」不能直接当「某一档更准」，必须回原文核。
 
-**机制（脚本实现）**：上两表在 `judge.py` 里落成 `PACK_REASONING`（10 个 key：A/B/C + L1/L2/L3/L4/L5/L6/L8，一行一个值），未列出的层兜底 `DEFAULT_REASONING = "none"`；`PROMPTGATE_REASONING` 只在显式设置且非空时**全盘覆盖**全部层（不再按层分）。每层开跑打印一行实际档位（`[档位] 本层 A ｜ none ｜ 5 遍`），检查报告「总览」也写「档位 / 遍数」；`selfcheck.py` 会把本段两张表与代码**全表逐项**核对，缺项、多项、值不一致都直接报失败。
+**机制（脚本实现）**：上两表在 `judge.py` 里落成 `PACK_REASONING`（10 个 key：A/B/C + L1/L2/L3/L4/L5/L6/L8，一行一个值），未列出的层兜底 `DEFAULT_REASONING = "none"`；覆盖优先级 **`PROMPTGATE_REASONING`（全盘）> `--reasoning B=high`／`PROMPTGATE_REASONING_MAP`（按包）> `PACK_REASONING`（本表）> 兜底**（`--reasoning` 会被 step_run 逐层透传）。每层开跑打印一行实际档位（`[档位] 本层 A ｜ none ｜ 5 遍`），检查报告「总览」也写「档位 / 遍数」；`selfcheck.py` 会把本段两张表与代码**全表逐项**核对，缺项、多项、值不一致都直接报失败。
 
 ## 7. 常用命令
 

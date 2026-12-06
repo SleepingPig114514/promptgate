@@ -561,6 +561,8 @@ def main():
                     help="档位：fast=单遍（默认，日常用）；default=全量质量验证（2 遍+整合，正常不跑）")
     ap.add_argument("--passes", type=int, default=None, help="覆盖每层遍数（优先于档位）")
     ap.add_argument("--workers", type=int, default=None)
+    ap.add_argument("--reasoning", default="",
+                    help="按包覆盖推理档位，如 B=high,C=medium（逐层透传给 pipeline/judge 的 PROMPTGATE_REASONING_MAP）")
     ap.add_argument("--skip-ai", action="store_true", help="只跑正则（免费测试）")
     ap.add_argument("--source", default=None, help="作者原话/原始信息文件（素材真值，随每层传给判断）")
     ap.add_argument("--brief", action="store_true", help="打印可直接粘给子代理的任务书")
@@ -590,6 +592,15 @@ def main():
                     help="强行开新任务或重置：会删掉上一份任务的手写上游块与账本")
     ap.add_argument("--reset", action="store_true", help="清状态，从头")
     a = ap.parse_args()
+
+    # 按包覆盖推理档位（--reasoning B=high,C=medium）：写进 env，之后每个 pipeline/judge 子进程继承
+    if a.reasoning:
+        import judge as _jrs
+        if not _jrs.set_reasoning_map(a.reasoning):
+            print("【参数错】--reasoning 应写成 B=high,C=medium（可用档位：%s）"
+                  % "/".join(_jrs.VALID_REASONING))
+            return 2
+        print("【档位覆盖】%s" % os.environ.get("PROMPTGATE_REASONING_MAP", ""), flush=True)
 
     # --agent-env-check：只报环境与文档路径，不判稿、不发 AI（换环境的人上手第一条）
     if a.agent_env_check:

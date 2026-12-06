@@ -491,5 +491,25 @@ check("--plan 整合层不计入总次数",
       _tot_one == 2 and _rows_one[0]["integrate"] == 1 and _rows_one[0]["judge_fixed"] == 2,
       "total=%d integrate=%d" % (_tot_one, _rows_one[0]["integrate"]))
 
+# 10e 档位覆盖：默认表 B=medium；--reasoning 按包覆盖；PROMPTGATE_REASONING 全盘优先
+_os_env_backup = {k: os.environ.get(k) for k in ("PROMPTGATE_REASONING", "PROMPTGATE_REASONING_MAP")}
+os.environ.pop("PROMPTGATE_REASONING", None)
+os.environ.pop("PROMPTGATE_REASONING_MAP", None)
+check("默认档位 B = medium（渠道兼容；high 只有 low/medium/xhigh 的渠道不认）",
+      judge.reasoning_of("B 拍摄") == "medium", judge.reasoning_of("B 拍摄"))
+judge.set_reasoning_map("B=high")
+check("--reasoning B=high 覆盖默认表（B→high，C 不动）",
+      judge.reasoning_of("B 拍摄") == "high" and judge.reasoning_of("C 语法") == "none",
+      "%s / %s" % (judge.reasoning_of("B 拍摄"), judge.reasoning_of("C 语法")))
+os.environ["PROMPTGATE_REASONING"] = "xhigh"
+check("PROMPTGATE_REASONING 全盘覆盖优先于按包覆盖",
+      judge.reasoning_of("B 拍摄") == "xhigh" and judge.reasoning_of("A 事实") == "xhigh",
+      judge.reasoning_of("B 拍摄"))
+for _k, _v in _os_env_backup.items():
+    if _v is None:
+        os.environ.pop(_k, None)
+    else:
+        os.environ[_k] = _v
+
 print("\n结论：%s（失败 %d 项）" % ("全部通过" if not fails else "有失败", len(fails)))
 sys.exit(0 if not fails else 1)

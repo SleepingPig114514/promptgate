@@ -317,8 +317,42 @@ def _norm_reasoning(value, fallback=DEFAULT_REASONING):
     return v if v in VALID_REASONING else fallback
 
 
+def parse_reasoning_map(raw):
+    """'B=high,C=medium' → {'B': 'high', 'C': 'medium'}。键转大写，值不在 VALID_REASONING 里的丢掉。"""
+    out = {}
+    for part in (raw or "").split(","):
+        if "=" not in part:
+            continue
+        k, v = part.split("=", 1)
+        k = k.strip().upper()
+        v = (v or "").strip().lower()
+        if not k or v not in VALID_REASONING:
+            continue
+        out[k] = v
+    return out
+
+
+def reasoning_map():
+    """逐包覆盖表：读 env PROMPTGATE_REASONING_MAP（step_run 透传 / --reasoning 都写这里）。"""
+    return parse_reasoning_map(os.environ.get("PROMPTGATE_REASONING_MAP"))
+
+
+def set_reasoning_map(raw, replace=False):
+    """把一段 'B=high,...' 并进 env PROMPTGATE_REASONING_MAP，供子进程继承。
+
+    返回实际生效的表（非法值会被丢掉）。replace=True 时不与旧值合并。
+    """
+    m = {} if replace else reasoning_map()
+    m.update(parse_reasoning_map(raw))
+    os.environ["PROMPTGATE_REASONING_MAP"] = ",".join("%s=%s" % (k, v) for k, v in sorted(m.items()))
+    return m
+
+
 # 实测（README §5.1）：A 是二值核对，high 不提高准确率只烧钱（净输出同为 ~900 token，
 # 成本 9.7 倍）；B 跨镜连推要靠 high，none 系统性看不到、多遍补不了；C 是形式项，稳定。
+#
+# B 默认 medium（不是 high）：部分渠道（如百炼）只认 low/medium/xhigh，写 high 直接报错，
+# 换个模型就崩。要按本机 deepseek 实测拉满，跑的时候点名：--reasoning B=high。
 #
 # 全表（老七层 + 三包，一行一个值）。判据是「废片代价」——与 README §5.1 排序第二维同一套：
 #   · L3/L4/L5 判错＝废片/穿帮/换脸 → high（错一次就得重出片，省不得）
@@ -326,7 +360,7 @@ def _norm_reasoning(value, fallback=DEFAULT_REASONING):
 #   · A 包用 none 是因为它跑 5 遍多数票：单遍噪声靠投票压，不是靠单遍想得更深
 PACK_REASONING = {
     "A": "none",
-    "B": "high",
+    "B": "medium",
     "C": "none",
     "L1": "none",
     "L2": "none",
@@ -339,7 +373,7 @@ PACK_REASONING = {
 
 
 def reasoning_of(layer_key):
-    """本层实际档位：env 显式非空 → 全局覆盖；否则按包查 PACK_REASONING，再退默认。
+    """本层实际档位：env 全盘覆盖 > --reasoning/PROMPTGATE_REASONING_MAP 逐包覆盖 > PACK_REASONING > 兜底。
 
     层 key 取 layer 字段的第一个词（'A 事实' → 'A'，'L4 分镜' → 'L4'）。
     """
@@ -347,6 +381,9 @@ def reasoning_of(layer_key):
     if override:
         return _norm_reasoning(override)
     key = (str(layer_key or "").split() or [""])[0].upper()
+    m = reasoning_map()
+    if key in m:
+        return m[key]
     return _norm_reasoning(PACK_REASONING.get(key, DEFAULT_REASONING))
 
 
@@ -1704,6 +1741,7 @@ def main():
 
     # ── 单元模式（推荐）──────────────────────────────────────────
     p = sub.add_parser("units", help="列出所有判定单元（层/方向/条目数/适用条件）")
+    p.add_argument("--reasoning", default="", help="按包覆盖推理档位，如 B=high,C=medium")
     p.set_defaults(func=cmd_units)
 
     p = sub.add_parser("unit", help="跑一个判定单元，或 --all 跑全部适用单元")
@@ -1719,6 +1757,7 @@ def main():
     p.add_argument("--workers", type=int, default=DEFAULT_WORKERS)
     p.add_argument("--upstream-file", default="", help="上游层已定上下文文件（辅助判断，可选）")
     p.add_argument("--source-file", default="", help="作者原话/原始信息文件（素材真值，只作判据参考）")
+    p.add_argument("--reasoning", default="", help="按包覆盖推理档位，如 B=high,C=medium")
     p.set_defaults(func=cmd_run_unit)
 
     p = sub.add_parser("merge-unit", help="汇总单元结果，列出不通过项")
@@ -1731,6 +1770,13 @@ def main():
     p.set_defaults(func=cmd_summary_unit)
 
     args = ap.parse_args()
+
+    # 按包覆盖推理档位（--reasoning B=high,C=medium）：并进 env，本进程与子进程同一套解析
+    if getattr(args, "reasoning", ""):
+        if not set_reasoning_map(args.reasoning):
+            print("【参数错】--reasoning 应写成 B=high,C=medium（可用档位：%s）"
+                  % "/".join(VALID_REASONING))
+            return 2
 
     # 旧单规则通道已封：run/merge 直接进 cmd_* 打【拒用】并 exit 2。
     # 放在 token 闸之前，让拒用信息不被「缺 token」覆盖；token 闸只管 unit。
