@@ -16,6 +16,4 @@ __pycache__/
 *.pyc
 
 # ---- 有上游、不随包分发（详见 skills/来源清单.md） ----
-skills/cinema-director/
 skills/fight-video-create/
-skills/cinematic-storyboard-design/
