@@ -17,3 +17,7 @@ __pycache__/
 
 # ---- 有上游、不随包分发（详见 skills/来源清单.md） ----
 skills/fight-video-create/
+
+# ---- 历史备份 / 已封死的旧通道目录 ----
+rules/
+rules_v2/_bak_*/
