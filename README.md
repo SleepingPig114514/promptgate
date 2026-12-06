@@ -48,6 +48,8 @@ python step_run.py --file <稿>.md        # 它自己会点名下一步
 
 **挂载后职责与现有判据完全相同**：进了 rules_v2/ 就是正式判据——必须写 `source:` 指向 `skills/` 里的文件与行号，必须过 `check_sources.py` 与 `selfcheck` 的出处核对，必须遵守同档位、同票数、同铁律，不享受任何特殊待遇。
 
+> 随包的 `skills/cinema-director` 为原样引入，来源 https://github.com/fanchengchen1-collab/super-director ，许可 CC BY-NC-ND 4.0（署名·非商用·禁演绎）；其余技能出处见 `skills/来源清单.md`。
+
 ---
 
 ## 0.1 换环境怎么用（非 hermes 环境必读）
