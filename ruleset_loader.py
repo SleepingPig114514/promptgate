@@ -385,17 +385,41 @@ def cond_files(rs_dir):
     return out
 
 
+def _tag_list(tags):
+    """tags → 有序去重的标签名列表。
+
+    接受 None / ""（→ 空列表）、"a,b" 逗号串、"['a','b']" 这类 list、("a",) 这类 tuple；
+    元素先 strip、去空、去重（保序）。`all` / `ALL` 原样保留，是否全量交给 cond_units 判。
+    以前直接 str(tags)：传 list 会变成 "['toon_shaded']"，既报未知标签、提示里又列着同名，自相矛盾。
+    """
+    if tags is None:
+        return []
+    if isinstance(tags, str):
+        parts = tags.split(",")
+    elif isinstance(tags, (list, tuple)):
+        parts = list(tags)
+    else:
+        parts = [tags]          # 单个数字/对象当一项，不把它 str() 成 "[…]"
+    out = []
+    for p in parts:
+        s = "" if p is None else str(p).strip()
+        if s and s not in out:
+            out.append(s)
+    return out
+
+
 def cond_units(rs_dir, tags=None):
     """条件单元列表：[{unit, axis, 条件, layer, path, items}]。
 
-    tags 缺省/空 → []（条件条默认不加载）；`all` → 全部；否则逗号分隔的 unit 名。
-    未知 tag → RulesetSpecError（列出可用 tag，不静默忽略）。
+    tags 缺省/空 → []（条件条默认不加载）；`all` / `ALL`（单元素，不论字符串还是 list）
+    → 全部；否则标签名，可写 "a,b" 或 ["a","b"]（见 _tag_list）。
+    未知 tag → RulesetSpecError：列出没认出来的名字 + 实际收到的原值 + 可用 tag，不静默忽略。
     条目 `layer` 以条目自带的为准（见 _parse_file），文件层只是「条件」。
     """
-    got = cond_files(rs_dir)
-    if not tags:
+    want = _tag_list(tags)
+    if not want:
         return []
-    raw = str(tags).strip()
+    got = cond_files(rs_dir)
     rows = []
     for p in got:
         doc = read_doc(p)
@@ -410,14 +434,13 @@ def cond_units(rs_dir, tags=None):
             "path": p,
             "items": _parse_file(p, rs_dir),
         })
-    if raw.lower() == "all":
+    if len(want) == 1 and want[0].lower() == "all":
         return rows
-    want = [t.strip() for t in raw.split(",") if t.strip()]
     known = {r["unit"]: r for r in rows}
     bad = [t for t in want if t not in known]
     if bad:
-        raise RulesetSpecError("未知条件标签：%s（可用：%s）"
-                               % ("、".join(bad), "、".join(sorted(known)) or "无"))
+        raise RulesetSpecError("未知条件标签：%s（收到的值：%r；可用：%s）"
+                               % ("、".join(bad), tags, "、".join(sorted(known)) or "无"))
     return [known[t] for t in want]
 
 
