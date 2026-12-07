@@ -79,22 +79,6 @@ items:
   fail_hint: 有主体或动作落在覆盖范围外
   verify: null
   spec: 空间
-- id: sp_scene_state
-  scope: 空间
-  name: 场景状态八要素齐全
-  source: skills/h3-realtime-toon-cgi/SKILL.md:13「结合文字与实际参考判断地点、室内外关系、时段、天气、能见度、光源、风向与表面状态」
-  ask: '提示词是否写明了地点、室内外关系、时段、天气、能见度、光源方向、风向与表面状态这八项？
-
-    '
-  fail_hint: 把缺失的时段与天气补进场景段，例如写成 overcast dusk, wet pavement。
-- id: sp_shared_light_direction
-  scope: 空间
-  name: 角色与环境共享光向
-  source: skills/h3-realtime-toon-cgi/SKILL.md:30「角色和环境共享明确光向与环境补光」
-  ask: '角色与环境是否共享同一明确光向和环境补光，而不是各自单独打光？
-
-    '
-  fail_hint: 把角色轮廓光方向改成与场景主光一致，删除环境段里矛盾的光位。
 - id: sp_light_by_use
   scope: 空间
   name: 光线陈设按使用状态写

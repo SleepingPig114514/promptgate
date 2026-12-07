@@ -80,56 +80,6 @@ items:
   fail_hint: 段首没承接或出入画同侧——两段接起来人物/动作会跳
   verify: null
   spec: 写法
-- id: seg_global_style_placement
-  scope: 分段
-  name: 全局风格句位置
-  source: skills/h3-realtime-toon-cgi/SKILL.md:10「全局风格写在 `detailed_description` 开头、`[Shot 1]` 前,不要放在 `[Shot
-    1]` 内部」
-  ask: '全局风格句是否写在 detailed_description 开头、[Shot 1] 之前，而没有放进 [Shot 1] 内部？
-
-    '
-  fail_hint: 把 [Shot 1] 内的风格句整段移到 detailed_description 开头、[Shot 1] 之前。
-- id: seg_style_subject_numbering
-  scope: 分段
-  name: 风格主体编号靠后
-  source: skills/h3-realtime-toon-cgi/SKILL.md:16「把它定义为编号靠后的 `<Subject N>`(`<Subject 1>` 留给角色)」
-  ask: '有风格参考图时，是否把风格定义为编号靠后的 <Subject N>，并把 <Subject 1> 留给角色？
-
-    '
-  fail_hint: 把风格主体的编号从 Subject 1 改成 Subject 2，Subject 1 指回角色。
-- id: seg_subject_definitions_field
-  scope: 分段
-  name: subject_definitions 字段内容
-  source: skills/h3-realtime-toon-cgi/SKILL.md:17「写明该风格主体来自 `<Picture N>`,只用于轮廓粗细、阴影软硬、发束光泽和引擎画面感」
-  ask: 'subject_definitions 是否写明该风格主体取自 <Picture N>，且只用于轮廓粗细、阴影软硬、发束光泽与引擎画面感？
-
-    '
-  fail_hint: 在 subject_definitions 补 style subject from <Picture 2>, controls line weight, shadow softness,
-    hair sheen and engine look only。
-- id: seg_summary_reference_generation
-  scope: 分段
-  name: summary 声明 reference generation
-  source: skills/h3-realtime-toon-cgi/SKILL.md:18「声明 `[reference generation]`,说明渲染跟随该风格主体」
-  ask: 'summary 是否声明了 [reference generation]，并说明渲染跟随该风格主体？
-
-    '
-  fail_hint: 在 summary 段补 [reference generation] rendering follows <Subject 2>。
-- id: seg_retention_weak_reference
-  scope: 分段
-  name: 风格主体用 weak_reference
-  source: skills/h3-realtime-toon-cgi/SKILL.md:19「风格主体用 `weak_reference`,并列出被参考的渲染特征」
-  ask: 'retention_analysis 是否把风格主体标为 weak_reference，并列出被参考的渲染特征？
-
-    '
-  fail_hint: 把风格主体的强度从 strong 改为 weak_reference，并列出所取的渲染特征。
-- id: seg_multi_ref_one_subject
-  scope: 分段
-  name: 多格参考只定义一主体
-  source: skills/h3-realtime-toon-cgi/SKILL.md:38「同一角色的多格参考只定义一个主体」
-  ask: '同一角色的多格参考是否只定义为一个主体，没有拆成多个 <Subject>？
-
-    '
-  fail_hint: 把拼图中的多格合并到同一个 Subject 定义下。
 - id: seg_inheritance_sentence
   scope: 段首继承
   name: 段首一句交代继承状态

@@ -1053,6 +1053,69 @@ def sub_items_for(layer_key):
     return hit
 
 
+def _cmp_item(it):
+    """并入比对时忽略来源字段（文件/集/标签只说明它从哪来）。"""
+    return {k: v for k, v in it.items()
+            if k not in ("file", "_file", "_path", "_from")}
+
+
+def merge_cond_tags(units, tags):
+    """把 `_cond/` 里选中标签的条件条并进对应单元（原地改 units）。
+
+    归属：条目自带 `layer`（如「L2 演出」）→ 有包时并进成员含该层的包（A/B/C），
+    无包时并进同层单元。同 id 同内容去重（留先出现），同 id 不同内容直接报错——
+    与 ruleset_loader.load 同一口径，不静默覆盖。tags 空 → 原样返回（默认不加载）。
+    """
+    if not tags:
+        return units
+    packs = [u for u in units if rl.layer_key(u.get("layer")) in ("A", "B", "C")]
+    for d in units_dirs():
+        try:
+            conds = rl.cond_units(d, tags)
+        except rl.RulesetError as e:
+            print("【参数错】%s" % e)
+            raise SystemExit(2)
+        for cu in conds:
+            for it in cu["items"]:
+                lk = rl.layer_key(it.get("layer"))
+                cands = packs if packs else [u for u in units
+                                             if rl.layer_key(u.get("layer")) not in ("A", "B", "C")]
+                tgt = None
+                for u in cands:
+                    ulk = rl.layer_key(u.get("layer"))
+                    if ulk in ("A", "B", "C"):
+                        if lk in PACK_MEMBERS.get(ulk, []):
+                            tgt = u
+                            break
+                    elif ulk and ulk == lk:
+                        tgt = u
+                        break
+                if tgt is None:
+                    print("  ! 条件条 %s（层 %s）没有归属单元，未并入" % (it.get("id"), lk))
+                    continue
+                have = {x.get("id"): x for x in (tgt.get("items") or []) if isinstance(x, dict)}
+                old = have.get(it["id"])
+                if old is not None:
+                    if _cmp_item(old) == _cmp_item(it):
+                        continue
+                    raise SystemExit(
+                        "同 id 内容不同，拒绝并入：%s（%s ↔ %s）"
+                        % (it["id"], old.get("_file") or old.get("file"),
+                           it.get("file")))
+                it2 = dict(it)
+                it2["_from"] = "cond:" + cu["unit"]
+                tgt.setdefault("items", []).append(it2)
+    return units
+
+
+def _unit_by_name(units, name):
+    """在已并入条件条的单元列表里按文件名/unit 名取一个；取不到退回 load_unit。"""
+    for d in units:
+        if d.get("_file") == name or d.get("unit") == name:
+            return d
+    return load_unit(name)
+
+
 def unit_items(d):
     base = d.get("items") or d.get("rules") or []
     key = (d.get("layer") or "").split()[0]
@@ -1079,6 +1142,11 @@ def detect_features(raw):
 
 
 def should_run(d, feats):
+    """applies_if → (是否跑, 跳过原因)。合法值见 ruleset_loader.APPLIES_VALUES。
+
+    未知值不再静默当 always：照跑（保守，不因写错字段漏判），但把 why 带出去，
+    调用方会打印；skill_intake.lint 另把这种条目计为不合格（写错的字段要当场暴露）。
+    """
     cond = (d.get("applies_if") or "always").strip()
     if cond == "always":
         return True, ""
@@ -1092,7 +1160,7 @@ def should_run(d, feats):
         return feats.get("dialogue", False), "本段无台词"
     if cond in ("has_cut", "has_multi_shot"):
         return feats.get("n_shots", 0) >= 2, "单镜"
-    return True, ""
+    return True, "未知 applies_if 值：%s（已按 always 处理）" % cond
 
 
 def active_items(d, feats):
@@ -1271,13 +1339,17 @@ def parse_unit_output(text, items):
     return out
 
 
-def cmd_units(_args):
+def cmd_units(args):
     print("========== 判定单元 ==========")
+    tags = getattr(args, "tags", "") or ""
+    if tags:
+        print("条件标签：%s（已并入库）" % tags)
     print("%-22s %-10s %-5s %-14s %s" % ("单元文件", "层", "条目", "applies_if", "说明"))
     print("-" * 100)
     total = 0
     n_units = 0
-    for d in all_units():
+    units = merge_cond_tags(all_units(), tags)
+    for d in units:
         if d.get("layer") in ("format", "syntax"):
             continue
         items = unit_items(d)
@@ -1289,6 +1361,33 @@ def cmd_units(_args):
             (d.get("applies_hint") or d.get("layer_desc") or "")[:36]))
     print("-" * 100)
     print("共 %d 个 AI 单元，%d 个判据" % (n_units, total))
+    return 0
+
+
+def cmd_tags(args):
+    """`judge tags`：按轴列出 _cond/ 的标签与条数，并给主库数、全选合计。"""
+    try:
+        dirs = units_dirs()
+    except SystemExit:
+        return 2
+    print("========== 条件标签（_cond/）==========")
+    n_cond = 0
+    for d in dirs:
+        for grp in rl.cond_axes(d):
+            print("[%s]" % grp["axis"])
+            for u in grp["units"]:
+                n_cond += u["count"]
+                print("  %-18s 条件 %-12s %3d 条" % (u["unit"], u["条件"] or "—", u["count"]))
+    try:
+        n_base = len(rl.load(rl.spec_text(getattr(args, "ruleset", None)))[0])
+        n_all = len(rl.load(rl.spec_text(getattr(args, "ruleset", None)), tags="all")[0])
+    except rl.RulesetError as e:
+        print("【参数错】%s" % e)
+        return 2
+    print("-" * 60)
+    print("主库（always，默认加载）%d 条" % n_base)
+    print("条件条合计 %d 条（默认不加载）" % n_cond)
+    print("全选（--tags all）%d 条" % n_all)
     return 0
 
 
@@ -1388,8 +1487,9 @@ def merge_passes(items, parsed_list, pass_valid=None):
 def cmd_run_unit(args):
     raw0 = io.open(args.file, encoding="utf-8").read()
     feats = detect_features(raw0)
+    _units = merge_cond_tags(all_units(), getattr(args, "tags", "") or "")
     if args.all:
-        units = all_units()
+        units = _units
         targets = []
         _has_packs = any(rl.layer_key(u.get("layer")) in ("A", "B", "C") for u in units)
         for d in units:
@@ -1406,7 +1506,7 @@ def cmd_run_unit(args):
             else:
                 print("  跳过 %-18s（%s）" % (d["_file"], why))
     else:
-        targets = [load_unit(args.unit)]
+        targets = [_unit_by_name(_units, args.unit)]
 
     pmap = parse_pass_map(getattr(args, "pass_map", ""))
 
@@ -1802,9 +1902,15 @@ def main():
     # ── 单元模式（推荐）──────────────────────────────────────────
     p = sub.add_parser("units", help="列出所有判定单元（层/方向/条目数/适用条件）")
     p.add_argument("--reasoning", default="", help="按包覆盖推理档位，如 B=high,C=medium")
+    p.add_argument("--tags", default="", help="并入 _cond/ 条件条：逗号分隔标签名，或 all（缺省不加载）")
     p.add_argument("--ruleset", default=None,
                    help="规则集名/路径（如 rulesets/v0.1_antidestroy、v0.1_antidestroy 或绝对路径；默认 rulesets/v0.1_antidestroy，也可用 PROMPTGATE_RULESET）")
     p.set_defaults(func=cmd_units)
+
+    p = sub.add_parser("tags", help="列出 _cond/ 条件标签（按轴/条数/主库数/全选合计）")
+    p.add_argument("--ruleset", default=None,
+                   help="规则集名/路径（默认 rulesets/v0.1_antidestroy，也可用 PROMPTGATE_RULESET）")
+    p.set_defaults(func=cmd_tags)
 
     p = sub.add_parser("unit", help="跑一个判定单元，或 --all 跑全部适用单元")
     p.add_argument("--file", required=True)
@@ -1820,6 +1926,7 @@ def main():
     p.add_argument("--upstream-file", default="", help="上游层已定上下文文件（辅助判断，可选）")
     p.add_argument("--source-file", default="", help="作者原话/原始信息文件（素材真值，只作判据参考）")
     p.add_argument("--reasoning", default="", help="按包覆盖推理档位，如 B=high,C=medium")
+    p.add_argument("--tags", default="", help="并入 _cond/ 条件条：逗号分隔标签名，或 all（缺省不加载）")
     p.add_argument("--ruleset", default=None,
                    help="规则集名/路径（如 rulesets/v0.1_antidestroy、v0.1_antidestroy 或绝对路径；默认 rulesets/v0.1_antidestroy，也可用 PROMPTGATE_RULESET）")
     p.set_defaults(func=cmd_run_unit)

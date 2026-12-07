@@ -415,80 +415,6 @@ items:
   fail_hint: 地位靠台词说而非动作表现；或两人动作层次不搭
   verify: null
   spec: 表演
-- id: fight_action_chain
-  scope: 打戏
-  name: 动作链因果完整
-  source: skills/fight-video-create/flows/01-完整模式.md:23「重要转折来自已经建立的条件；避免无因复位和对手排队」 ＋ skills/fight-video-create/SKILL.md:103「交付战斗剧情、动作链、空间调度、动作分镜及其诊断」 ——「动作链每一环必须有因果（从哪来→打到哪→结果怎样）」为【推论】，技能说明了要维护因果但未给出逐环检查条款
-  ask: '逐个动作检查因果链：每个动作有没有「起手 → 过程 → 结果」三段？
-
-    起手＝哪只手/哪个部位、从什么姿态开始
-
-    过程＝朝哪动、怎么动（直线/弧线/从上往下）
-
-    结果＝打到哪、对方怎么反应、自己落到什么姿态
-
-    只有「他挥剑」这种没有起手与结果的，判不通过。
-
-    '
-  fail_hint: 动作只有名字没有因果——模型会演成挥手
-  verify: null
-  spec: 打斗
-- id: fight_hit_reaction
-  scope: 打戏
-  name: 受击必须有反应
-  source: 工具推论（无技能原文对应）——fight-video-create 全库（SKILL.md + flows/）未找到「受击必须有反应」的原文条款。 最接近的是 flows/01-完整模式.md:23「维护整场的…伤势…状态；重要转折来自已经建立的条件」，但那是状态维护，不是受击反应。 ＋ 间接出处：skills/ksr-director-plus/references/acting_craft.md:109「情绪必须有成本」（同一条物理因果观：打击必须有可见代价）
-    → 本条为【工具·推论】，需实测验证。
-  ask: '每一次命中，被打的那一方有没有反应？反应要写三样：
-
-    ① 受力点（被打到哪）
-
-    ② 身体位移（后退多少、哪个方向、重心怎么变）
-
-    ③ 后续动作（倒地/踉跄/反手）
-
-    只说「被击中」而无反应的，判不通过。
-
-    '
-  fail_hint: 打完人就站着不动——打戏成了对着空气挥拳
-  verify: null
-  spec: 打斗
-- id: fight_spatial_logic
-  scope: 打戏
-  name: 打戏空间调度
-  source: skills/fight-video-create/flows/01-完整模式.md:23「组织动作与镜头时维护整场的空间轴线、距离、站位、持物、伤势和能力状态。重要转折来自已经建立的条件；避免无因复位和对手排队」 ＋ skills/fight-video-create/SKILL.md:103「交付战斗剧情、动作链、空间调度、动作分镜及其诊断」
-  ask: '判断打斗的空间关系：
-
-    ① 两人起手时相距多远、面朝哪？
-
-    ② 每一击之后距离怎么变（拉近/拉开/换位）？
-
-    ③ 机位在这个动作空间里的位置——会不会被动作甩出画框？
-
-    ④ 有没有用到环境（桌子、墙、地面）？
-
-    距离变化不清、或机位跟不上动作的，判不通过。
-
-    '
-  fail_hint: 空间关系混乱——打起来观众看不出谁在哪
-  verify: null
-  spec: 打斗
-- id: fight_camera_follow
-  scope: 打戏
-  name: 镜头跟得上打斗
-  source: 工具推论（无技能原文对应）——fight-video-create 明确边界「提示词生成、改写、加固、适配与生成参数不属于本 Skill」（SKILL.md:103）， 所以「镜头跟得上打斗」这条不在它的交付范围内，全库无此条款。 ＋ 间接出处：skills/ksr-director-plus/references/ksr_principles.md:30「每镜三层」与原则 25「机位物理反推」（镜头能不能拍到打在判断该镜几何时已覆盖）
-    → 本条为【工具·推论】，需实测验证。
-  ask: '按分镜的景别与机位，判断这个镜头能不能跟住动作：
-
-    大动作（翻越、横跨、翻滚）在 CU/MCU 下会甩出画框；
-
-    快招（连续三击）在 WS 下会看不清。
-
-    景别与动作幅度不匹配的，判不通过，并给出该用哪个景别。
-
-    '
-  fail_hint: 景别与动作幅度不匹配——要么看不清要么甩出画
-  verify: null
-  spec: 打斗
 - id: act_business_interrupt
   name: 被打断时，手里的活停在半空
   scope: Business
@@ -500,38 +426,6 @@ items:
     技能原文：被打断时手里的活停在半空，是最强的重音。
 
     只写「愣住／停下」而不写手里那件东西停在哪 → 判不通过。'
-- id: act_relevant_parts_only
-  scope: 演出
-  name: 只写角色实有且镜头相关部件
-  source: skills/h3-realtime-toon-cgi/SKILL.md:15「仅选当前角色实际具有且镜头相关的部件」
-  ask: '视频提示词是否只写了该角色设定中实际具备、且本镜头运动相关的部件，没有编造不存在的结构？
-
-    '
-  fail_hint: 删掉设定里没有的部件，例如凭空加的披风或第二对机械臂。
-- id: act_joint_and_deform
-  scope: 演出
-  name: 活动部件受力五要素
-  source: skills/h3-realtime-toon-cgi/SKILL.md:15「判断连接点、支撑、刚柔程度、驱动力和可见形变」
-  ask: '每个活动部件是否写明了连接点、支撑方式、刚柔程度、驱动力与可见形变这五项？
-
-    '
-  fail_hint: 给发束或衣摆补连接点与受力方向，例如 hair clip anchored at temple, strands swing at 0.4s。
-- id: act_contact_shading_shift
-  scope: 演出
-  name: 动作处的光影与二级运动响应
-  source: skills/h3-realtime-toon-cgi/SKILL.md:15「以及对应的明暗、反射和二级运动怎么变化」
-  ask: '急停、接触或落脚所在的分镜，是否写了该时刻对应的明暗、反射与二级运动变化？
-
-    '
-  fail_hint: 在接触帧补一句过冲回摆，例如 coat hem overshoots then snaps back, specular streak shifts。
-- id: act_static_final_pose
-  scope: 演出
-  name: 静态图写定格姿态与接触
-  source: skills/h3-realtime-toon-cgi/SKILL.md:15「静态图写最终姿态、接触和褶皱」
-  ask: '静态单图的提示词是否写了最终定格姿态、接触点与受力褶皱？
-
-    '
-  fail_hint: 把静态图里的动作过程句改成定格描述，并补接触点与褶皱。
 - id: act_respond_action
   scope: 演出
   name: 旁人搭话主角必给回应动作

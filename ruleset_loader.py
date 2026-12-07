@@ -8,7 +8,10 @@
     parse_spec(spec)            'A+B' / 'A + B' → 有序目录列表（每集先展开 META.includes）
     spec_text(spec)             参数/环境变量/默认集 → 一个 spec 串（缺省即 FALLBACK_DEFAULT）
     set_dirs(spec)              spec 串 → 目录列表（含 env 与默认集解析）
-    load(spec)                  → (items, meta)：按序读 L*/**/*.yaml 的活 items，每条加 _from/_file
+    load(spec, tags=None)       → (items, meta)：按序读 L*/**/*.yaml 的活 items，每条加 _from/_file；
+                                  tags 选中 _cond/ 下的条件条时才把它们并进来（默认不加载）
+    cond_units(rs_dir, tags)    → _cond/** 条件单元（unit/axis/条件/layer/items）
+    cond_axes(rs_dir)           → 按轴分组的条件单元，供 `judge tags` 打印
     default_set()               → META 里 default: true 的那一个（多于一个报错；没有回退 v0.1）
     list_sets()                 → 每集 {name, total, default, purpose, includes}
 
@@ -40,10 +43,19 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 RULESETS_DIR = os.path.join(ROOT, "rulesets")
 FALLBACK_DEFAULT = os.path.join("rulesets", "v0.1_antidestroy")
 
-# 条目里会被搬进 dict 的字段（与旧 load_ruleset 完全一致）
-ITEM_KEYS = ("name", "ask", "source", "fail_hint", "spec")
+# 条目里会被搬进 dict 的字段。
+# `applies_if` 必须在这里：它决定条目在什么条件下才判，loader 若吞掉它，下游
+# should_run 只能看到 None、一律当 always 跑——条件条会静默全跑（这就是「吞字段」）。
+ITEM_KEYS = ("name", "ask", "source", "fail_hint", "spec", "applies_if")
 # 判「同 id 是否同内容」时不参与比较的字段：它们只说明条目从哪来
 NON_CONTENT_KEYS = ("file", "_file", "_from")
+
+# should_run 认得的 applies_if 值（唯一出处）。不在集合里的值不再静默当 always：
+# should_run 返回「按 always 处理」但带 why，skill_intake.lint 计不合格并打印。
+APPLIES_VALUES = ("always", "fight_only", "toon_style", "speed_check",
+                  "has_dialogue", "has_cut", "has_multi_shot")
+# 条件判据目录（六轴标签树）：默认不加载，--tags 选中才并入库
+COND_DIR = "_cond"
 
 
 
@@ -226,6 +238,8 @@ def _parse_file(path, rs_dir):
     顶层没有 `items`（只放 output_format 等）→ 空列表，不是错误。
 
     layer 取文件顶层 `layer`；缺失时回退到目录名推导（`L4_storyboard` → `L4`）。
+    条目自带 `layer:` 时以条目为准——条件条搬进 `_cond/`（文件层是「条件」）后，
+    仍要靠自己的 `layer` 归到原来的 L 层与三包，不能被文件层覆盖。
     """
     doc = read_doc(path)
     file_layer = doc.get("layer")
@@ -238,8 +252,13 @@ def _parse_file(path, rs_dir):
     for it in (doc.get("items") or []):
         if not isinstance(it, dict) or not it.get("id"):
             continue
+        own_layer = it.get("layer")
+        if isinstance(own_layer, str) and own_layer.strip():
+            item_layer = own_layer.strip()
+        else:
+            item_layer = file_layer
         item = {"id": str(it["id"]).strip(),
-                "layer": file_layer,
+                "layer": item_layer,
                 "file": _rel(path),
                 "_file": os.path.abspath(path)}
         for key in ITEM_KEYS:
@@ -353,9 +372,75 @@ def item_layer_map(dirs):
     return m
 
 
+# ---------------------------------------------------------------- 条件轴树（_cond/）
+
+def cond_files(rs_dir):
+    """`_cond/**/*.yaml` 条件单元文件（按路径排序；跳过 `.` 开头的段）。"""
+    out = []
+    for f in sorted(glob.glob(os.path.join(rs_dir, COND_DIR, "**", "*.yaml"), recursive=True)):
+        segs = os.path.relpath(f, rs_dir).replace("\\", "/").split("/")[:-1]
+        if any(s.startswith(".") for s in segs):
+            continue
+        out.append(f)
+    return out
+
+
+def cond_units(rs_dir, tags=None):
+    """条件单元列表：[{unit, axis, 条件, layer, path, items}]。
+
+    tags 缺省/空 → []（条件条默认不加载）；`all` → 全部；否则逗号分隔的 unit 名。
+    未知 tag → RulesetSpecError（列出可用 tag，不静默忽略）。
+    条目 `layer` 以条目自带的为准（见 _parse_file），文件层只是「条件」。
+    """
+    got = cond_files(rs_dir)
+    if not tags:
+        return []
+    raw = str(tags).strip()
+    rows = []
+    for p in got:
+        doc = read_doc(p)
+        if not doc:
+            continue
+        unit = str(doc.get("unit") or os.path.splitext(os.path.basename(p))[0]).strip()
+        rows.append({
+            "unit": unit,
+            "axis": str(doc.get("axis") or "").strip(),
+            "条件": str(doc.get("条件") or "").strip(),
+            "layer": str(doc.get("layer") or "条件").strip(),
+            "path": p,
+            "items": _parse_file(p, rs_dir),
+        })
+    if raw.lower() == "all":
+        return rows
+    want = [t.strip() for t in raw.split(",") if t.strip()]
+    known = {r["unit"]: r for r in rows}
+    bad = [t for t in want if t not in known]
+    if bad:
+        raise RulesetSpecError("未知条件标签：%s（可用：%s）"
+                               % ("、".join(bad), "、".join(sorted(known)) or "无"))
+    return [known[t] for t in want]
+
+
+def cond_axes(rs_dir):
+    """按轴分组：[{axis, units:[{unit, 条件, count}]}]，供 `judge tags` 打印。"""
+    groups = {}
+    for p in cond_files(rs_dir):
+        doc = read_doc(p)
+        if not doc:
+            continue
+        axis = str(doc.get("axis") or "（未标轴）").strip()
+        unit = str(doc.get("unit") or os.path.splitext(os.path.basename(p))[0]).strip()
+        groups.setdefault(axis, []).append({
+            "unit": unit,
+            "条件": str(doc.get("条件") or "").strip(),
+            "count": len(_parse_file(p, rs_dir)),
+        })
+    return [{"axis": a, "units": groups[a]} for a in groups]
+
+
 # ---------------------------------------------------------------- load
 
-def load(spec):
+def load(spec, tags=None):
     """按序加载 → (items, meta)。
 
     items: 每条 dict 带 `_from: <集名>`；同 id 同内容去重（留先出现），同 id 不同内容报错。
@@ -365,6 +450,22 @@ def load(spec):
     items = []
     seen = {}          # id -> (content, item, set_name)
     sets = []
+
+    def _add(item, set_name):
+        ident = item["id"]
+        content = _content(item)
+        if ident in seen:
+            old_content, old_item, old_name = seen[ident]
+            if old_content == content:
+                return        # 完全一致：去重，留先出现的
+            raise RulesetConflict(
+                "同 id 内容不同，拒绝加载：%s（%s ↔ %s）\n"
+                "  %s → %s\n  %s → %s"
+                % (ident, old_name, set_name,
+                   old_name, old_item.get("file"), set_name, item.get("file")))
+        seen[ident] = (content, item, set_name)
+        items.append(item)
+
     for d in dirs:
         name = _set_name(d)
         meta = _read_meta(d)
@@ -380,20 +481,13 @@ def load(spec):
         for path in _files(d):
             for item in _parse_file(path, d):
                 item["_from"] = name
-                ident = item["id"]
-                content = _content(item)
-                if ident in seen:
-                    old_content, old_item, old_name = seen[ident]
-                    if old_content == content:
-                        continue      # 完全一致：去重，留先出现的
-                    raise RulesetConflict(
-                        "同 id 内容不同，拒绝加载：%s（%s ↔ %s）\n"
-                        "  %s → %s\n  %s → %s"
-                        % (ident, old_name, name,
-                           old_name, old_item.get("file"), name, item.get("file")))
-                seen[ident] = (content, item, name)
-                items.append(item)
-    return items, {"spec": spec, "sets": sets, "total": len(items)}
+                _add(item, name)
+        # 条件条：默认不加载，--tags 选中才并进来（同一套去重/冲突口径）
+        for cu in cond_units(d, tags):
+            for item in cu["items"]:
+                item["_from"] = name
+                _add(item, name)
+    return items, {"spec": spec, "tags": tags, "sets": sets, "total": len(items)}
 
 
 # ---------------------------------------------------------------- default / list

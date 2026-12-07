@@ -1,0 +1,5 @@
+unit: cel_2d
+axis: 画风域
+条件: cel_2d
+layer: 条件
+items: []

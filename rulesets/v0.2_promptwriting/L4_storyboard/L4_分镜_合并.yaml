@@ -281,22 +281,6 @@ items:
   fail_hint: 相邻镜差别太小——观众看不出换了个镜头
   verify: null
   spec: 机位构图
-- id: sb_action_timing
-  scope: 分镜
-  name: 分镜动作时刻
-  source: skills/h3-realtime-toon-cgi/SKILL.md:15「分镜段交代何时抬头、落脚、急停或发生接触」
-  ask: '每个分镜是否交代了抬头、落脚、急停或接触发生的具体时刻？
-
-    '
-  fail_hint: 给每个动作补时间点，例如 00:02 heel lands。
-- id: sb_static_single_shot
-  scope: 分镜
-  name: 静态图单分镜
-  source: skills/h3-realtime-toon-cgi/SKILL.md:39「单图使用一个静态分镜」
-  ask: '静态单图是否只写了一个静态分镜，没有拆成多个镜头？
-
-    '
-  fail_hint: 把静态图的多镜头合并成一个 [Shot 1] 定格描述。
 - id: sb_social_decline_rhythm
   scope: 分镜
   name: 社会冷清用递减节奏堆叠

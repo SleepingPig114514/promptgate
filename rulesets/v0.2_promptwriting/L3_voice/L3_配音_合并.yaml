@@ -272,14 +272,6 @@ items:
     一句台词只允许一个 `<d>` 块，块内只放语言标签＋台词原文；动作写块外。
 
     拆成多块 → 判不通过（模型会当成两句话说，节奏断开）。'
-- id: voice_static_na
-  scope: 声音
-  name: 静态图声音字段填 N/A
-  source: skills/h3-realtime-toon-cgi/SKILL.md:39「两项声音字段填 N/A」
-  ask: '静态单图的两个声音字段是否都填了 N/A，没有写具体声音描述？
-
-    '
-  fail_hint: 把声音字段里的描述删掉，两处都改为 N/A。
 - id: voice_bystander_flat
   scope: 台词
   name: 旁人台词平铺如常

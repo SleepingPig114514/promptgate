@@ -69,12 +69,32 @@ def load_layer(key, ruleset=None):
     return got[0] if got else (None, None)
 
 
-def build(dry=False, ruleset=None):
-    """dry=True 只返回 {包: 生成文本}，不写盘（供 selfcheck 做逐字节比对）。"""
+def cond_items(root, tags):
+    """`--tags` 选中的条件条（[item]）。tags 空 → []（默认不加载）。"""
+    if not tags:
+        return []
+    out = []
+    try:
+        units = rl.cond_units(root, tags)
+    except rl.RulesetError as e:
+        print("【参数错】%s" % e)
+        raise SystemExit(2)
+    for cu in units:
+        out.extend(cu["items"])
+    return out
+
+
+def build(dry=False, ruleset=None, tags=None):
+    """dry=True 只返回 {包: 生成文本}，不写盘（供 selfcheck 做逐字节比对）。
+
+    tags 选中后，条件条按**条目自己的 layer** 归包（不是按文件顶层 layer）：
+    `_cond/` 的文件层统一是「条件」，条目自带「L2 演出」这类层号才说明它属于哪个包。
+    """
     root = resolve_ruleset(ruleset)
     outdir = os.path.join(root, "packs")
     if not dry:
         os.makedirs(outdir, exist_ok=True)
+    cond = cond_items(root, tags)
     made = {}
     for pid, layer, desc, members in PACKS:
         items = []
@@ -87,6 +107,14 @@ def build(dry=False, ruleset=None):
                     it2 = dict(it)
                     it2["_layer"] = L
                     items.append(it2)
+        # 条件条：条目自己的 layer 落在本包成员层里才收
+        for it in cond:
+            lk = rl.layer_key(it.get("layer"))
+            if lk in members:
+                # 去掉只说明来源的 file/_file（_file 是绝对路径，写进包会跨机器失真）
+                it2 = {k: v for k, v in it.items() if k not in ("file", "_file")}
+                it2["_layer"] = lk
+                items.append(it2)
         fmt = ["  逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；",
                "  **不要引用证据原文**。通过/不适用只写判定；不通过必须给两个字段：",
                "    ｜ 缺失：<缺什么，≤15 字> ｜ 改法：「<能直接粘进提示词的一句英文；指名写哪个主体/哪个数值>」",
@@ -120,10 +148,13 @@ if __name__ == "__main__":
     ap.add_argument("--ruleset", default=None,
                     help="规则集名/路径（如 rulesets/v0.1_antidestroy、v0.1_antidestroy 或绝对路径；默认 rulesets/v0.1_antidestroy，也可用 PROMPTGATE_RULESET）")
     ap.add_argument("--dry-run", dest="dry_run", action="store_true", help="只算不写盘")
+    ap.add_argument("--tags", default="", help="并入 _cond/ 条件条：逗号分隔标签名，或 all（缺省不加载）")
     _a = ap.parse_args()
     print("规则集：%s" % resolve_ruleset(_a.ruleset))   # 名字错在这里就 exit 2
+    if _a.tags:
+        print("条件标签：%s" % _a.tags)
     if _a.dry_run:
-        build(dry=True, ruleset=_a.ruleset)
+        build(dry=True, ruleset=_a.ruleset, tags=_a.tags)
         print(dict(LAST_COUNTS))
         sys.exit(0)
-    print(build(ruleset=_a.ruleset))
+    print(build(ruleset=_a.ruleset, tags=_a.tags))

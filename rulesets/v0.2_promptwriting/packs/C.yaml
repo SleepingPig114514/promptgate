@@ -104,75 +104,6 @@ items:
   verify: null
   spec: 光
   _layer: L6
-- id: speed_five
-  scope: 速度五件套
-  name: 速度五件套
-  source: 实测经验（无技能原文对应）——2026-12-04《剑落纸牌》v6/v7 两次复现： ① 写「竖直向下飞」模型必演成头朝下俯冲 → 查出「身体姿态」这一维缺失； ② 写 white light streaks 被演成从身体射出的光柱 → 查出「速度线必须写成 flat matte strokes, unlit and dull」； ③ 飞行木讷＝缺受力描述 → 要写四样可见物：风衣下摆往上翻、头发与衣边朝画框上方飘、一腿屈一腿伸、双臂锁直肩背拱起。
-    技能 skills/h3-prompt-writing/SKILL.md:37 提到「速度五件套（check_prompt_universal.py）」，但该脚本在磁盘上已不存在，无法给出原文行号。 → 本条为【实测·推论】，五要素的拆分方式（速度/方向/轨迹/姿态/落地）是事后归纳，非原文枚举。
-  ask: "本段有高速动作吗？没有判「不适用」。\n有就检查五要素是否写清：\n① 速度（多快，给数字或可比较的说法）\n② 方向（朝哪）\n③ 轨迹（从哪到哪）\n④ 身体姿态（受力之后什么样子：风衣下摆向上翻、头发朝画框上方飘、一腿屈一腿伸、\n   双臂锁直肩背拱起）\n⑤ 落地结果（停在哪、地面或物体怎么了）\n另查两项已知坑：\n· 速度线有没有被写成会发光的东西（white light\
-    \ streaks 会演变成从身体射出的光柱）\n· 飞行姿态有没有被写成头朝下俯冲（写\"竖直向下飞\"会演成头朝下）\n"
-  fail_hint: 高速动作只写「快」——模型会演成慢动作或发愣
-  verify: null
-  spec: 打斗
-  _layer: L6
-- id: wri_user_spec_fidelity
-  scope: 写法
-  name: 沿用用户指定参数
-  source: skills/h3-realtime-toon-cgi/SKILL.md:10「沿用用户指定的角色、比例、服装、场景、镜头、动作、画幅和时长」
-  ask: '提示词是否沿用用户指定的角色、比例、服装、场景、镜头、动作、画幅与时长，没有擅自替换或增删？
-
-    '
-  fail_hint: 把与用户给定不符的画幅与时长改回用户指定值。
-  _layer: L6
-- id: wri_occlusion_infill
-  scope: 写法
-  name: 遮挡处补全与已确认结构一致
-  source: skills/h3-realtime-toon-cgi/SKILL.md:11「遮挡导致信息不足时,保留已确认结构,必要的补全采用与现有设计一致的推断」
-  ask: '参考图中被遮挡的部位，提示词是否保留已确认结构，补全部分与现有设计的装饰和比例一致？
-
-    '
-  fail_hint: 把被遮挡处凭空添加的纹样改成与可见部分同款同密度的推断。
-  _layer: L6
-- id: style_reference_render_only
-  scope: 写法
-  name: 风格参考只取渲染质感
-  source: skills/h3-realtime-toon-cgi/SKILL.md:16「只管渲染质感,不取其中的角色、服装和场景」
-  ask: '风格参考是否只用于渲染质感，没有把其中的角色、服装或场景搬进提示词？
-
-    '
-  fail_hint: 删掉从风格图借来的角色与场景描述，只保留轮廓粗细、阴影软硬与发束光泽的描述。
-  _layer: L6
-- id: wri_positive_anchor_statement
-  scope: 写法
-  name: 数值锚点用肯定句写实
-  source: skills/h3-realtime-toon-cgi/SKILL.md:20「并在全局段用肯定句补写数值锚点的具体表现」
-  ask: 'detailed_description 的全局段是否用肯定句写出数值锚点对应的具体表现，而不是只留数值或写成否定句？
-
-    '
-  fail_hint: 把 not too thick lines 改成 1px structural lines hugging the adjacent shadow color。
-  _layer: L6
-- id: style_real_time_toon_anchor
-  scope: 写法
-  name: 风格句写明实时三维卡通渲染
-  source: skills/h3-realtime-toon-cgi/SKILL.md:22「在 `detailed_description` 开头风格句写明 real-time 3D toon-shaded game render 的定位」
-  ask: 'detailed_description 开头的风格句是否写明 real-time 3D toon-shaded game render 这一渲染定位？
-
-    '
-  fail_hint: 把笼统的 anime style 改成以 real-time 3D toon-shaded game render 开头的风格句。
-  _layer: L6
-- id: style_two_way_ban
-  scope: 写作类
-  name: 三渲二方向不许写反
-  source: skills/h3-realtime-toon-cgi/references/rendering.md:3「在英文全局段开头写明这是实机实时三维渲染（real-time 3D toon-shaded game render）」／:7「本风格是三维角色模型加卡通着色的实时渲染，不是手绘赛璐璐或二维插画」
-  ask: '检查这一稿对渲染方向的定义：是否写明 real-time 3D toon-shaded（实时三维卡通着色）？
-
-    出现 3D-to-2D、把三维拍扁成二维、2D 化 三类说法任一 → 判不通过。
-
-    只判方向写没写反，不判五层是否齐全（齐全另判）。
-
-    '
-  fail_hint: 把方向改为 real-time 3D toon-shaded game render，删掉 3D-to-2D／flattened 3D／2D 化 类表述。
-  _layer: L6
 - id: wri_no_interior_explain
   scope: 写法
   name: 旁白动作不解释内心
@@ -360,60 +291,6 @@ items:
   verify: null
   spec: 写法
   _layer: L8
-- id: seg_global_style_placement
-  scope: 分段
-  name: 全局风格句位置
-  source: skills/h3-realtime-toon-cgi/SKILL.md:10「全局风格写在 `detailed_description` 开头、`[Shot 1]` 前,不要放在 `[Shot 1]` 内部」
-  ask: '全局风格句是否写在 detailed_description 开头、[Shot 1] 之前，而没有放进 [Shot 1] 内部？
-
-    '
-  fail_hint: 把 [Shot 1] 内的风格句整段移到 detailed_description 开头、[Shot 1] 之前。
-  _layer: L8
-- id: seg_style_subject_numbering
-  scope: 分段
-  name: 风格主体编号靠后
-  source: skills/h3-realtime-toon-cgi/SKILL.md:16「把它定义为编号靠后的 `<Subject N>`(`<Subject 1>` 留给角色)」
-  ask: '有风格参考图时，是否把风格定义为编号靠后的 <Subject N>，并把 <Subject 1> 留给角色？
-
-    '
-  fail_hint: 把风格主体的编号从 Subject 1 改成 Subject 2，Subject 1 指回角色。
-  _layer: L8
-- id: seg_subject_definitions_field
-  scope: 分段
-  name: subject_definitions 字段内容
-  source: skills/h3-realtime-toon-cgi/SKILL.md:17「写明该风格主体来自 `<Picture N>`,只用于轮廓粗细、阴影软硬、发束光泽和引擎画面感」
-  ask: 'subject_definitions 是否写明该风格主体取自 <Picture N>，且只用于轮廓粗细、阴影软硬、发束光泽与引擎画面感？
-
-    '
-  fail_hint: 在 subject_definitions 补 style subject from <Picture 2>, controls line weight, shadow softness, hair sheen and engine look only。
-  _layer: L8
-- id: seg_summary_reference_generation
-  scope: 分段
-  name: summary 声明 reference generation
-  source: skills/h3-realtime-toon-cgi/SKILL.md:18「声明 `[reference generation]`,说明渲染跟随该风格主体」
-  ask: 'summary 是否声明了 [reference generation]，并说明渲染跟随该风格主体？
-
-    '
-  fail_hint: 在 summary 段补 [reference generation] rendering follows <Subject 2>。
-  _layer: L8
-- id: seg_retention_weak_reference
-  scope: 分段
-  name: 风格主体用 weak_reference
-  source: skills/h3-realtime-toon-cgi/SKILL.md:19「风格主体用 `weak_reference`,并列出被参考的渲染特征」
-  ask: 'retention_analysis 是否把风格主体标为 weak_reference，并列出被参考的渲染特征？
-
-    '
-  fail_hint: 把风格主体的强度从 strong 改为 weak_reference，并列出所取的渲染特征。
-  _layer: L8
-- id: seg_multi_ref_one_subject
-  scope: 分段
-  name: 多格参考只定义一主体
-  source: skills/h3-realtime-toon-cgi/SKILL.md:38「同一角色的多格参考只定义一个主体」
-  ask: '同一角色的多格参考是否只定义为一个主体，没有拆成多个 <Subject>？
-
-    '
-  fail_hint: 把拼图中的多格合并到同一个 Subject 定义下。
-  _layer: L8
 - id: seg_inheritance_sentence
   scope: 段首继承
   name: 段首一句交代继承状态
@@ -425,13 +302,9 @@ items:
   _layer: L8
 output_format: "  逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；\n  **不要引用证据原文**。通过/不适用只写判定；不通过必须给两个字段：\n    ｜ 缺失：<缺什么，≤15 字> ｜ 改法：「<能直接粘进提示词的一句英文；指名写哪个主体/哪个数值>」\n  引不出原文写「无证据」并按不通过处理；改法不许写「补充细节」「写清楚些」这类空话。\n\
   \  1. 【运镜写没写清】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  2. 【结尾仍在进行】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  3. 【段尾动作密度】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  4. 【质感来自光比不来自形容词】<通过/不通过/不适用> ｜ 缺失：<≤15\
-  \ 字> ｜ 改法：<仅不通过时写>\n  5. 【画风兜底】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  6. 【速度五件套】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  7. 【沿用用户指定参数】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  8. 【遮挡处补全与已确认结构一致】<通过/不通过/不适用>\
-  \ ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  9. 【风格参考只取渲染质感】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  10. 【数值锚点用肯定句写实】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  11. 【风格句写明实时三维卡通渲染】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n\
-  \  12. 【三渲二方向不许写反】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  13. 【旁白动作不解释内心】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  14. 【无意识动作不被台词解释】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  15. 【喜剧语法只选一种为主】<通过/不通过/不适用>\
-  \ ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  16. 【提示词封死Q版形变与弹窗】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  17. 【正文无括号备注与解释性文字】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  18. 【全文禁代词】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n\
-  \  19. 【基座模式主体首次出现即定义】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  20. 【全参考六段顺序固定】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  21. 【三核心字段名与顺序固定】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  22. 【指令行必须在第一行】<通过/不通过/不适用>\
-  \ ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  23. 【全参考描述达到规定词数】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  24. 【首镜开头交代风格与初始构图】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  25. 【段边界与镜切点错开（动作顺接）】<通过/不通过/不适用> ｜ 缺失：<≤15 字>\
-  \ ｜ 改法：<仅不通过时写>\n  26. 【段资产＝本段实际用到的（不多不少、对应正确）】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  27. 【风格块每段齐全（自足）】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  28. 【段首承接写清（四件套＋动作顺接）】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜\
-  \ 改法：<仅不通过时写>\n  29. 【全局风格句位置】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  30. 【风格主体编号靠后】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  31. 【subject_definitions 字段内容】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n\
-  \  32. 【summary 声明 reference generation】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  33. 【风格主体用 weak_reference】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  34. 【多格参考只定义一主体】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n\
-  \  35. 【段首一句交代继承状态】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n"
+  \ 字> ｜ 改法：<仅不通过时写>\n  5. 【画风兜底】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  6. 【旁白动作不解释内心】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  7. 【无意识动作不被台词解释】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  8. 【喜剧语法只选一种为主】<通过/不通过/不适用>\
+  \ ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  9. 【提示词封死Q版形变与弹窗】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  10. 【正文无括号备注与解释性文字】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  11. 【全文禁代词】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n\
+  \  12. 【基座模式主体首次出现即定义】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  13. 【全参考六段顺序固定】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  14. 【三核心字段名与顺序固定】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  15. 【指令行必须在第一行】<通过/不通过/不适用>\
+  \ ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  16. 【全参考描述达到规定词数】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  17. 【首镜开头交代风格与初始构图】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  18. 【段边界与镜切点错开（动作顺接）】<通过/不通过/不适用> ｜ 缺失：<≤15 字>\
+  \ ｜ 改法：<仅不通过时写>\n  19. 【段资产＝本段实际用到的（不多不少、对应正确）】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  20. 【风格块每段齐全（自足）】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  21. 【段首承接写清（四件套＋动作顺接）】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜\
+  \ 改法：<仅不通过时写>\n  22. 【段首一句交代继承状态】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n"

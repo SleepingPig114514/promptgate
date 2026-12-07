@@ -85,6 +85,7 @@ TPL_DIR = os.path.join(ROOT, "prompts", "intake")
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 from ruleset_loader import (  # noqa: E402 —— 必须在 ROOT 定义之后
+    APPLIES_VALUES,
     RulesetError,
     RulesetNotFound,
     default_set as ruleset_default_set,
@@ -1752,7 +1753,7 @@ def mark(ok):
 
 
 def lint_ruleset(rs_dir, only=None):
-    """lint --ruleset：逐条跑门槛 1/3/4/5，出表 + 统计 + 需补清单。
+    """lint --ruleset：逐条跑门槛 1/3/4/5 ＋ 条件字段，出表 + 统计 + 需补清单。
 
     only（id 集合，来自 --only）：给了就分两段——`## 本次待写入`（id∈only）与
     `## 历史欠账（不阻写入）`（其余）；本次段有不过 → 7，仅历史段有不过 → 0。
@@ -1774,17 +1775,24 @@ def lint_ruleset(rs_dir, only=None):
         g3, why3 = gate3(it)
         g4, why4, g4kind = gate4(it)
         g5, why5, g5kind = gate5(it)
+        # 条件字段：写错的 applies_if 会被 loader 原样带出来，下游只会当 always 跑。
+        # 这里当场计不合格，不让拼错的条件静默失效。
+        _cond = str(it.get("applies_if") or "").strip()
+        g6 = (not _cond) or _cond in APPLIES_VALUES
+        why6 = "" if g6 else ("applies_if 不在合法集合：%s（可用：%s）"
+                              % (_cond, "/".join(APPLIES_VALUES)))
         d = len([c for c in cites if c["status"] == "drift"])
         n_drift_cite += d
         if d:
             drift_items += 1
-        issues = [x for x in (why1, why3, why4, why5) if x]
+        issues = [x for x in (why1, why3, why4, why5, why6) if x]
         rows.append({
             "item": it, "id": it["id"], "layer": it.get("layer", ""),
             "name": it.get("name", ""), "cites": cites, "d": d,
-            "g1": g1, "g3": g3, "g4": g4, "g5": g5, "g5kind": g5kind,
+            "g1": g1, "g3": g3, "g4": g4, "g5": g5, "g6": g6, "g5kind": g5kind,
             "g4kind": g4kind, "issues": issues,
-            "reasons": {"门槛1": why1, "门槛3": why3, "门槛4": why4, "门槛5": why5},
+            "reasons": {"门槛1": why1, "门槛3": why3, "门槛4": why4, "门槛5": why5,
+                        "条件": why6},
         })
 
     def layer_of(r):
@@ -1799,20 +1807,20 @@ def lint_ruleset(rs_dir, only=None):
     out("出处核对走 check_sources：切引用／找备份／取引文／判漂移全部复用它的函数，"
         "本脚本只扫整块 source（含续行；check_sources 只看 source 首行，故处数可能略多）。")
     out("")
-    out("| id | 层 | 门槛1 | 门槛3 | 门槛4 | 门槛5 | 来源定位 | 原文摘录 | 问题 |")
-    out("|---|---|---|---|---|---|---|---|---|")
+    out("| id | 层 | 门槛1 | 门槛3 | 门槛4 | 门槛5 | 条件 | 来源定位 | 原文摘录 | 问题 |")
+    out("|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:
         loc = cite_loc(r["cites"])
         exc, _c = cite_excerpt(r["cites"])
-        out("| %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+        out("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
             r["id"], cell(r["layer"], 10), mark(r["g1"]), mark(r["g3"]), mark(r["g4"]),
-            mark(r["g5"]), cell(loc, 90), cell(exc, 40),
+            mark(r["g5"]), mark(r["g6"]), cell(loc, 90), cell(exc, 40),
             cell("；".join(r["issues"]) or "—", 60)))
     out("")
 
     # ── 分两段：本次待写入（--only 指定）／历史欠账（不阻写入）
     def _is_fail(r):
-        return not (r["g1"] and r["g3"] and r["g4"] and r["g5"])
+        return not (r["g1"] and r["g3"] and r["g4"] and r["g5"] and r["g6"])
 
     def _dump_fail_lines(rws):
         fs = [r for r in rws if _is_fail(r)]
@@ -1820,7 +1828,7 @@ def lint_ruleset(rs_dir, only=None):
             out("  （全过）")
             return
         for r in fs:
-            for label in ("门槛1", "门槛3", "门槛4", "门槛5"):
+            for label in ("门槛1", "门槛3", "门槛4", "门槛5", "条件"):
                 why = (r.get("reasons") or {}).get(label) or ""
                 if why:
                     out("  %s · %s · %s" % (r["id"], label, why))
@@ -1853,10 +1861,11 @@ def lint_ruleset(rs_dir, only=None):
     g3f = [r for r in hist_rows if not r["g3"]]
     g4f = [r for r in hist_rows if not r["g4"]]
     g5f = [r for r in hist_rows if not r["g5"]]
+    g6f = [r for r in hist_rows if not r["g6"]]
     miss_hint = [r for r in g5f if r["g5kind"] == "漏填"]
     empty_hint = [r for r in g5f if r["g5kind"] == "空话"]
-    out("  历史 %d 条：门槛1 不过 %d 条 · 门槛3 不过 %d 条 · 门槛4 不过 %d 条 · 门槛5 不过 %d 条"
-        % (len(hist_rows), len(g1f), len(g3f), len(g4f), len(g5f)))
+    out("  历史 %d 条：门槛1 不过 %d 条 · 门槛3 不过 %d 条 · 门槛4 不过 %d 条 · 门槛5 不过 %d 条 · 条件 不过 %d 条"
+        % (len(hist_rows), len(g1f), len(g3f), len(g4f), len(g5f), len(g6f)))
     out("")
 
     if not hist_fails:
@@ -1904,11 +1913,19 @@ def lint_ruleset(rs_dir, only=None):
                 % (r["id"], cell([i for i in r["issues"] if "空话" in i][:1], 30)))
         out("")
 
+    if g6f:
+        out("  条件 applies_if 不合法（%d 条）—— 只用 %s；写错的值会被当 always 跑"
+            % (len(g6f), "/".join(APPLIES_VALUES)))
+        for r in g6f:
+            out("    %-22s %s" % (r["id"], (r.get("reasons") or {}).get("条件", "")))
+        out("")
+
     # ── 统计（全集）
-    out("总 %d 条：门槛1 不过 %d 条 · 门槛3 不过 %d 条 · 门槛4 不过 %d 条 · 门槛5 不过 %d 条"
+    out("总 %d 条：门槛1 不过 %d 条 · 门槛3 不过 %d 条 · 门槛4 不过 %d 条 · 门槛5 不过 %d 条 · 条件 不过 %d 条"
         % (len(rows),
            len([r for r in rows if not r["g1"]]), len([r for r in rows if not r["g3"]]),
-           len([r for r in rows if not r["g4"]]), len([r for r in rows if not r["g5"]])))
+           len([r for r in rows if not r["g4"]]), len([r for r in rows if not r["g5"]]),
+           len([r for r in rows if not r["g6"]])))
     ok_n = len(rows) - len([r for r in rows if _is_fail(r)])
     if only:
         if scope_fails:
@@ -1947,7 +1964,8 @@ def lint_ruleset(rs_dir, only=None):
 
 APPLY_LAYERS = ["L1", "L2", "L3", "L4", "L5", "L6", "L8"]
 APPLY_REQUIRED = ("id", "name", "layer", "source", "ask", "fail_hint")
-APPLY_KEEP = ("id", "scope", "name", "source", "ask", "fail_hint", "verify", "spec")
+APPLY_KEEP = ("id", "scope", "name", "source", "ask", "fail_hint", "verify", "spec",
+              "applies_if")
 APPLY_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 APPLY_ASK_MIN = 15
 APPLY_ASK_MARK = re.compile(r"[？?]|是否|有没有|能不能|多少|几")
