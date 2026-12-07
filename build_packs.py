@@ -37,9 +37,9 @@ def available_rulesets():
 
 
 def resolve_ruleset(name=None):
-    """规则集名/路径 → 绝对路径（单集）。名字错或写成 `A+B` → exit 2。"""
-    spec = (name or "").strip() or rl.spec_text()
+    """规则集名/路径 → 绝对路径（单集）。名字错、多 default 或写成 `A+B` → exit 2。"""
     try:
+        spec = (name or "").strip() or rl.spec_text()
         dirs = rl.set_dirs(spec)
     except rl.RulesetError as e:
         print("【参数错】%s" % e)

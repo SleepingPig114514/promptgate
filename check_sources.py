@@ -54,8 +54,8 @@ def available_rulesets():
 
 def resolve_ruleset(name=None):
     """规则集名/路径 → 绝对路径（单集语义：叠加取第一个目录；skill_intake lint 仍按单集调）。"""
-    spec = (name or "").strip() or rl.spec_text()
     try:
+        spec = (name or "").strip() or rl.spec_text()
         return rl.set_dirs(spec)[0]
     except rl.RulesetError as e:
         print("【参数错】%s" % e)
@@ -316,8 +316,8 @@ def main():
     ap.add_argument("--ruleset", default=None,
                     help="规则集名/路径（默认 rulesets/v0.1_antidestroy，也可用 PROMPTGATE_RULESET；支持 A+B）")
     _a = ap.parse_args()
-    spec = (_a.ruleset or "").strip() or rl.spec_text()
     try:
+        spec = (_a.ruleset or "").strip() or rl.spec_text()
         dirs = rl.set_dirs(spec)
         items, _meta = rl.load(spec)      # 每条 item 带 file（相对）+ _file（绝对）
     except rl.RulesetError as e:

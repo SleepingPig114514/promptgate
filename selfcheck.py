@@ -14,7 +14,15 @@ ROOT = os.path.dirname(os.path.abspath(__file__))  # 不再硬编码：母版/�
 os.chdir(ROOT)
 sys.path.insert(0, ROOT)
 
-RS = "rulesets/v0.1_antidestroy"   # 默认规则集（相对 ROOT 的路径；迁移前叫 rules_v2）
+import ruleset_loader as rl
+
+# 默认规则集：只问 META 的 default: true，不在自检里写死某一版。
+# 多个 default / 解析失败与命令行同一口径：打印【参数错】后 exit 2，不出 traceback。
+try:
+    RS = os.path.relpath(rl.default_set(), ROOT).replace("\\", "/")
+except rl.RulesetError as e:
+    print("【参数错】%s" % e)
+    sys.exit(2)
 
 fails = []
 
@@ -36,13 +44,15 @@ check("AI 调用 = 3 次（与小层无关）", len([x for x in order if x not i
 # 1b 三包与源同步（漂移即失败）
 import build_packs
 import hashlib as _hl
-_want = build_packs.build(dry=True)
-_same = []
+_want = build_packs.build(dry=True, ruleset=RS)
+_made_counts = dict(build_packs.LAST_COUNTS)     # 同一函数按母体现算的包计数
+_drift = []
 for _pid, _txt in _want.items():
     _disk = io.open(RS + "/packs/%s.yaml" % _pid, encoding="utf-8").read()
-    _same.append(_hl.sha256(_txt.encode("utf-8")).hexdigest() == _hl.sha256(_disk.encode("utf-8")).hexdigest())
-check("packs 与成员层逐字节同步（漂移会失败）", all(_same),
-      "A/B/C 一致" if all(_same) else "不一致：请跑 build_packs.py")
+    if _hl.sha256(_txt.encode("utf-8")).hexdigest() != _hl.sha256(_disk.encode("utf-8")).hexdigest():
+        _drift.append(_pid)
+check("packs 与成员层逐字节同步（漂移会失败）", not _drift,
+      "漂移：%s（请跑 build_packs.py）" % "、".join(_drift) if _drift else "A/B/C 一致")
 
 # 2 档位：默认 fast；default 保留作全量质量验证
 src = io.open("step_run.py", encoding="utf-8").read()
@@ -106,11 +116,37 @@ def counts(tags):
     return out
 
 c0, c1, c2 = counts(""), counts("武戏"), counts("武戏,配乐")
-check("无标签：A32 B43 C11", (c0["A"], c0["B"], c0["C"]) == (32, 43, 11), str(c0))
-check("武戏并入：A+8 B+13（L4 12＋L3 1）",
-      (c1["A"] - c0["A"], c1["B"] - c0["B"]) == (8, 13),
+# 期望值实算：从母体（L*/ 活条目）按层归包，不读 packs，避免与 counts() 同源
+_exp0 = {_k: 0 for _k in judge.PACK_MEMBERS}
+for _it in rl.load(RS)[0]:
+    _lk = rl.layer_key(_it.get("layer"))
+    for _pk, _mems in judge.PACK_MEMBERS.items():
+        if _lk in _mems:
+            _exp0[_pk] += 1
+
+
+def _sub_delta(tag):
+    """某个小层标签按 owner 归包的条数（从 sub/ 母库直接数）。"""
+    out = {_k: 0 for _k in judge.PACK_MEMBERS}
+    for _f in glob.glob(RS + "/sub/*.yaml"):
+        _d = rl.read_doc(_f)
+        if _d.get("unit") != tag and os.path.splitext(os.path.basename(_f))[0] != tag:
+            continue
+        for _it in (_d.get("items") or []):
+            for _pk, _mems in judge.PACK_MEMBERS.items():
+                if _it.get("owner") in _mems:
+                    out[_pk] += 1
+    return out
+
+
+_d_wx, _d_py = _sub_delta("武戏"), _sub_delta("配乐")
+check("无标签：包条数 = 母体按层归包（%d/%d/%d）" % (_exp0["A"], _exp0["B"], _exp0["C"]),
+      all(c0.get(_k) == _exp0[_k] for _k in _exp0) and set(c0) == set(_exp0), str(c0))
+check("武戏并入：A+%d B+%d（按子库 owner 实算）" % (_d_wx["A"], _d_wx["B"]),
+      (c1["A"] - c0["A"], c1["B"] - c0["B"]) == (_d_wx["A"], _d_wx["B"]),
       "A %d→%d / B %d→%d" % (c0["A"], c1["A"], c0["B"], c1["B"]))
-check("武戏+配乐：C 也有增（配乐 7 条在 L6）", c2["C"] > c1["C"],
+check("武戏+配乐：C 增量 = 配乐在 L6 的条数（%d）" % _d_py["C"],
+      c2["C"] - c1["C"] == _d_py["C"],
       "C %d→%d" % (c1["C"], c2["C"]))
 
 # 7 并入后 prompt 的输出行要覆盖全部条目（三包各自都要）
@@ -160,11 +196,19 @@ check("README 存在且写明调用次数", bool(_m), "")
 _ai_n = len([x for x in step_run.DEFAULT_LAYERS.split(",") if x not in step_run.REGEX_ONLY])
 check("README 的调用次数与实际一致", bool(_m) and int(_m.group(1)) == _ai_n,
       "README %s ／ 实际 %d" % (_m.group(1) if _m else "无", _ai_n))
+# README 三包条数：按 README 自己声明的规则集目录核对（文档随默认集换版时跟着走，不写死某一版）
 _pk = {}
-for _k, _nm in (("A", "A 事实"), ("B", "B 拍摄"), ("C", "C 语法")):
-    _pk[_k] = len(yaml.safe_load(io.open(RS + "/packs/%s.yaml" % _k, encoding="utf-8"))["items"])
-_rd_ok = all(("| %d |" % v) in _rd for v in _pk.values())
-check("README 三包条数与实际一致", _rd_ok, str(_pk))
+_rd_dir_m = _re3.search(r"目录\s*`(rulesets/[^`]+?)`", _rd)
+_rd_rs = _rd_dir_m.group(1).rstrip("/") if _rd_dir_m else None
+if _rd_rs:
+    for _k, _nm in (("A", "A 事实"), ("B", "B 拍摄"), ("C", "C 语法")):
+        _pf = os.path.join(ROOT, _rd_rs, "packs", "%s.yaml" % _k)
+        if os.path.exists(_pf):
+            _pk[_k] = len(yaml.safe_load(io.open(_pf, encoding="utf-8"))["items"])
+_rd_ok = (bool(_rd_rs) and len(_pk) == 3
+          and all(("| %d |" % v) in _rd for v in _pk.values()))
+check("README 三包条数与实际一致（其声明目录 %s）" % (_rd_rs or "未找到"),
+      _rd_ok, str(_pk))
 
 # 6e2 README §5.1 的两张档位表必须与 judge.PACK_REASONING 全表逐项一致
 # （缺项 / 多项 / 值不一致都判红：只比 A/B/C 会把老七层的漂移放过去）
@@ -211,7 +255,8 @@ _need_kw = ["空间", "俯视", "垂直覆盖", "sp_read_shot", "裁切"]
 _miss_kw = [k for k in _need_kw if k not in _rd]
 check("README 写到空间信息链", not _miss_kw, "缺：" + ",".join(_miss_kw) if _miss_kw else "5/5")
 _all_ids = set()
-for _f in glob.glob(RS + "/L*/*.yaml") + glob.glob(RS + "/sub/*.yaml"):
+for _f in (glob.glob(RS + "/L*/*.yaml") + glob.glob(RS + "/L*/**/*.yaml", recursive=True)
+           + glob.glob(RS + "/sub/*.yaml") + glob.glob(RS + "/_cond/**/*.yaml", recursive=True)):
     for _it in (yaml.safe_load(io.open(_f, encoding="utf-8")).get("items") or []):
         _all_ids.add(_it["id"])
 _cited = set(_re3.findall(r"`([a-z][a-z0-9_]{4,})`", _rd))
@@ -497,17 +542,29 @@ check("--plan 整合层不计入总次数",
 _rs_env_backup = os.environ.get("PROMPTGATE_RULESET")
 os.environ.pop("PROMPTGATE_RULESET", None)
 _rs_default = judge.units_dir()
+_rs_rel = os.path.relpath(_rs_default, ROOT).replace("\\", "/")
 _rs_pk = {_k: len(yaml.safe_load(io.open(os.path.join(_rs_default, "packs", "%s.yaml" % _k),
                                          encoding="utf-8"))["items"]) for _k in ("A", "B", "C")}
-check("规则集解析：默认 → rulesets/v0.1_antidestroy，A/B/C = 32/43/11",
-      os.path.relpath(_rs_default, ROOT).replace("\\", "/") == RS
-      and (_rs_pk["A"], _rs_pk["B"], _rs_pk["C"]) == (32, 43, 11),
-      "%s %s" % (os.path.basename(_rs_default), _rs_pk))
+# 默认集：恰好一个 default: true；它 == default_set() == spec_text() 解析出的目录；
+# 三包条数 == build_packs 同一函数从母体现算的条数（不写死版本与数字）
+_defaults = [r["name"] for r in rl.list_sets() if r["default"]]
+_spec_ok = (os.path.relpath(rl.parse_spec(rl.spec_text())[0], ROOT).replace("\\", "/") == _rs_rel)
+check("规则集解析：默认集唯一且与 spec_text() 一致，三包 = 母体实算",
+      len(_defaults) == 1 and _rs_rel == RS and _spec_ok
+      and (_rs_pk["A"], _rs_pk["B"], _rs_pk["C"]) ==
+          (_made_counts["A"], _made_counts["B"], _made_counts["C"]),
+      "%s %s ／ 母体 %s" % (os.path.basename(_rs_default), _rs_pk, _made_counts))
 _rs_units = judge.all_unit_files()
 _rs_items = sum(len((yaml.safe_load(io.open(_p, encoding="utf-8")) or {}).get("items") or [])
                 for _p in _rs_units)
-check("judge units 经新解析路径仍是 10 单元 / 172 判据",
-      len(_rs_units) == 10 and _rs_items == 172, "%d 单元 / %d 判据" % (len(_rs_units), _rs_items))
+# 双计口径实算：层单元 = 母体活条目数；包单元与层一一对应 → 合计 = 2 × 母体；
+# 单元数 = 出现的层数（PACK_OF 展开的层）+ 三包
+_exp_layers = [_L for _mems in PACK_OF.values() for _L in _mems]
+_exp_units = sum(1 for _L in _exp_layers if _layer_ids.get(_L)) + len(PACK_OF)
+_exp_items = 2 * len(rl.load(RS)[0])
+check("judge units 经新解析路径仍是 %d 单元 / %d 判据（母体双计）" % (_exp_units, _exp_items),
+      len(_rs_units) == _exp_units and _rs_items == _exp_items,
+      "%d 单元 / %d 判据" % (len(_rs_units), _rs_items))
 os.environ["PROMPTGATE_RULESET"] = _rs_default     # env 也要能选到同一套
 check("PROMPTGATE_RULESET 指向绝对路径同样解析成功", judge.units_dir() == _rs_default)
 os.environ.pop("PROMPTGATE_RULESET", None)
@@ -541,7 +598,7 @@ try:
             _m_min = re.search(r"\s(\d+)\s+5\s+(\d+)\s+(\d+)\s+—", _ln)
             _tmp_row = int(_m_min.group(1)) if _m_min else None
             break
-    check("临时集 rulesets/_tmp_min --plan：exit 0、判据 1 条（默认集是 32）",
+    check("临时集 rulesets/_tmp_min --plan：exit 0、判据 1 条（默认集是 %d）" % _exp0["A"],
           _tmp_rc == 0 and _tmp_row == 1, "exit %s / 判据 %s" % (_tmp_rc, _tmp_row))
 finally:
     _sh.rmtree(_tmp_set, ignore_errors=True)     # 只删临时集；rulesets/ 是默认集的家，不动
@@ -550,9 +607,10 @@ check("step_run：state 记默认集，本次默认集 → 不冲突",
       step_run._ruleset_conflict({"ruleset": RS}, RS) is False)
 check("step_run：state 记默认集，本次 _tmp_min → 冲突（换集必须 --reset）",
       step_run._ruleset_conflict({"ruleset": RS}, "_tmp_min") is True)
-check("step_run：老 state 无 ruleset 字段 → 按默认集算（不误报冲突）",
-      step_run._ruleset_conflict({}, RS) is False and
-      step_run._ruleset_conflict({}, "_tmp_min") is True)
+check("step_run：老 state 无 ruleset 字段 → 按 step_run 的默认集算（不误报冲突）",
+      step_run._ruleset_conflict({}, step_run.DEFAULT_RULESET) is False and
+      step_run._ruleset_conflict({}, "_tmp_min") is True,
+      "DEFAULT_RULESET=%s" % step_run.DEFAULT_RULESET)
 if _rs_env_backup is None:
     os.environ.pop("PROMPTGATE_RULESET", None)
 else:
