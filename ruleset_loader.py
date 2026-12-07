@@ -11,7 +11,10 @@
     set_dirs(spec)              spec 串 → 目录列表（含 env 与默认集解析）
     load(spec, tags=None)       → (items, meta)：按序读 L*/**/*.yaml 的活 items，每条加 _from/_file；
                                   tags 选中 _cond/ 下的条件条时才把它们并进来（默认不加载）
-    cond_units(rs_dir, tags)    → _cond/** 条件单元（unit/axis/条件/layer/items）
+    tag_index(rs_dir)           → _cond/ 固定编号清单（编号表 COND_AXIS_ORDER/COND_ORDER 的唯一出处）
+    resolve_tags(spec, rs_dir)  → **唯一标签解析器**：none/编号/轴值/简名/all → [unit]；
+                                  未知名/越界编号 → RulesetSpecError（带可用清单）
+    cond_units(rs_dir, tags)    → _cond/** 条件单元（unit/axis/条件/layer/items），tags 走 resolve_tags
     cond_axes(rs_dir)           → 按轴分组的条件单元，供 `judge tags` 打印
     default_set()               → META 里 default: true 的那一个（多于一个报错；没有回退 v0.1）
     list_sets()                 → 每集 {name, total, default, purpose, includes}
@@ -418,62 +421,169 @@ def cond_files(rs_dir):
     return out
 
 
-def _tag_list(tags):
-    """tags → 有序去重的标签名列表。
+# 固定编号表（唯一出处）：轴序与轴内序都写死，编号才换一天还一样。
+# 以前只在 judge.py 里有这份表，结果是「judge 命令行认编号、库内调用与 build_packs 不认」。
+# 轴内顺序不按文件名 ASCII 排（toon_shaded 会排到第 5），也不按条目数排（今天 0 条、
+# 明天 3 条就换号，回填的编号立刻指错）；表里没有的新标签排到该轴末尾（按文件名）。
+COND_AXIS_ORDER = ("画风域", "内容", "结构", "平台", "题材", "阶段")
+COND_ORDER = {
+    "画风域": ("toon_shaded", "cel_2d", "cg_3dcg", "ink", "realistic"),
+    "内容": ("has_dialogue", "fight_only", "speed_check", "has_prop", "has_sfx"),
+    "结构": ("single_shot", "has_cut", "continuation", "stitch"),
+    "平台": ("h3",),
+    "题材": ("wuxia", "daily", "horror"),
+    "阶段": ("first_frame", "delivery"),
+}
 
-    接受 None / ""（→ 空列表）、"a,b" 逗号串、"['a','b']" 这类 list、("a",) 这类 tuple；
-    元素先 strip、去空、去重（保序）。`all` / `ALL` 原样保留，是否全量交给 cond_units 判。
-    以前直接 str(tags)：传 list 会变成 "['toon_shaded']"，既报未知标签、提示里又列着同名，自相矛盾。
+
+def _tag_rank(axis, unit):
+    """(是否在册, 轴内名次, 名字)：在册的按 COND_ORDER，其余排末尾按文件名。"""
+    seq = COND_ORDER.get(axis) or ()
+    if unit in seq:
+        return (0, seq.index(unit), unit)
+    return (1, 0, unit)
+
+
+def _tag_tokens(spec):
+    """tags 写法 → 有序去重的 token 列表。
+
+    接受 None / ""（→ []）、"1,7" / "a，b" / "a、b" / "a b" 这类字符串、["1","7"] 这类
+    list/tuple。分隔符与 judge CLI 同一套（逗号全半角、顿号、分号、空白），所以库内调用与
+    命令行认的写法不会有第二套。以前直接 str(tags)：传 list 会变成 "['toon_shaded']"，
+    既报未知标签、提示里又列着同名，自相矛盾。
     """
-    if tags is None:
+    if spec is None:
         return []
-    if isinstance(tags, str):
-        parts = tags.split(",")
-    elif isinstance(tags, (list, tuple)):
-        parts = list(tags)
+    if isinstance(spec, str):
+        parts = [spec]
+    elif isinstance(spec, (list, tuple)):
+        parts = list(spec)
     else:
-        parts = [tags]          # 单个数字/对象当一项，不把它 str() 成 "[…]"
+        parts = [spec]          # 单个数字当一项，不 str() 成 "[…]"
     out = []
     for p in parts:
-        s = "" if p is None else str(p).strip()
-        if s and s not in out:
-            out.append(s)
+        if p is None:
+            continue
+        for q in re.split(r"[,，、;；\s]+", str(p).strip()):
+            if q and q not in out:
+                out.append(q)
+    return out
+
+
+def _cond_rows(rs_dir):
+    """`_cond/**` 全部条件单元（不解析标签）：[{unit, axis, 条件, layer, path}]。"""
+    rows = []
+    for p in cond_files(rs_dir):
+        doc = read_doc(p)
+        if not doc:
+            continue
+        rows.append({
+            "unit": str(doc.get("unit") or os.path.splitext(os.path.basename(p))[0]).strip(),
+            "axis": str(doc.get("axis") or "").strip(),
+            "条件": str(doc.get("条件") or "").strip(),
+            "layer": str(doc.get("layer") or "条件").strip(),
+            "path": p,
+        })
+    return rows
+
+
+def tag_index(target):
+    """`_cond/` 的固定编号清单：[{n, unit, stem, axis, cond, count, path}]。
+
+    target：规则集目录 / 目录列表（多集时同名标签只留先出现的，与 load 同口径）。
+    编号按 COND_AXIS_ORDER + COND_ORDER 固定，空标签照样占号——不按「当前命中」跳号，
+    人回填 --tags 才不会勾错。
+    """
+    dirs = [target] if isinstance(target, str) else list(target)
+    rows, seen = [], set()
+    for d in dirs:
+        for r in _cond_rows(d):
+            stem = os.path.splitext(os.path.basename(r["path"]))[0]
+            name = r["unit"] or stem
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            rows.append({"unit": name, "stem": stem or name,
+                         "axis": r["axis"] or "（未标轴）",
+                         "cond": r["条件"],
+                         "count": len(_parse_file(r["path"], d)),
+                         "path": r["path"]})
+
+    def _key(r):
+        ax = r["axis"]
+        return (COND_AXIS_ORDER.index(ax) if ax in COND_AXIS_ORDER
+                else len(COND_AXIS_ORDER), ax, _tag_rank(ax, r["unit"]))
+
+    rows.sort(key=_key)
+    for i, r in enumerate(rows, 1):
+        r["n"] = i
+    return rows
+
+
+def _available(rows):
+    """报错用的可用清单（编号 + 轴/值），让人不用自己数。"""
+    return "、".join("%d:%s/%s" % (r["n"], r["axis"], r["unit"]) for r in rows) or "无"
+
+
+def resolve_tags(spec, rs_dir):
+    """--tags 写法 → 有序去重的 [unit]（**唯一解析器**：judge CLI / load / cond_units 共用）。
+
+    · none / "" / None → []（只要 always 主库）；none 与具体标签混写时忽略 none；
+    · 编号（"1" / "1,6"）→ 按固定编号表（COND_AXIS_ORDER + COND_ORDER）映射；
+    · 轴名+值（"画风域/toon_shaded"）/ 简名（"toon_shaded"）→ 直接点名；
+    · all → 全部标签（**载荷层保留**：build_packs / selfcheck 内部要全量；judge CLI 自己拒）；
+    · 未知名 / 越界编号 → RulesetSpecError，消息里带可用清单。
+
+    rs_dir：规则集目录（或目录列表），也可直接传 tag_index() 的结果（避免重复扫盘）。
+    """
+    parts = _tag_tokens(spec)
+    if not parts:
+        return []
+    rows = rs_dir if (isinstance(rs_dir, (list, tuple)) and rs_dir
+                      and isinstance(rs_dir[0], dict)) else tag_index(rs_dir)
+    if len(parts) == 1 and parts[0].lower() == "all":
+        return [r["unit"] for r in rows]
+    by_n = {str(r["n"]): r["unit"] for r in rows}
+    by_full = {(r["axis"] + "/" + r["unit"]).lower(): r["unit"] for r in rows}
+    by_name = {r["unit"].lower(): r["unit"] for r in rows}
+    out = []
+    for q in parts:
+        if q.lower() == "none":
+            continue
+        if re.fullmatch(r"\d+", q):
+            name = by_n.get(q)
+            if name is None:
+                raise RulesetSpecError(
+                    "编号 %s 越界（只有 1–%d；可用：%s）" % (q, len(rows), _available(rows)))
+        else:
+            name = by_full.get(q.lower()) or by_name.get(q.lower())
+            if name is None:
+                raise RulesetSpecError(
+                    "未知条件标签：%s（收到的值：%r；可用：%s）"
+                    % (q, spec, _available(rows)))
+        if name not in out:
+            out.append(name)
     return out
 
 
 def cond_units(rs_dir, tags=None):
     """条件单元列表：[{unit, axis, 条件, layer, path, items}]。
 
-    tags 缺省/空 → []（条件条默认不加载）；`all` / `ALL`（单元素，不论字符串还是 list）
-    → 全部；否则标签名，可写 "a,b" 或 ["a","b"]（见 _tag_list）。
-    未知 tag → RulesetSpecError：列出没认出来的名字 + 实际收到的原值 + 可用 tag，不静默忽略。
+    tags 一律经 resolve_tags 解析（唯一解析器）：缺省/空 → []；`all` → 全部；
+    编号 / 轴名+值 / 简名 都认，可混写。未知 tag → RulesetSpecError（含可用清单），不静默忽略。
     条目 `layer` 以条目自带的为准（见 _parse_file），文件层只是「条件」。
     """
-    want = _tag_list(tags)
+    want = resolve_tags(tags, rs_dir)
     if not want:
         return []
-    got = cond_files(rs_dir)
-    rows = []
-    for p in got:
-        doc = read_doc(p)
-        if not doc:
-            continue
-        unit = str(doc.get("unit") or os.path.splitext(os.path.basename(p))[0]).strip()
-        rows.append({
-            "unit": unit,
-            "axis": str(doc.get("axis") or "").strip(),
-            "条件": str(doc.get("条件") or "").strip(),
-            "layer": str(doc.get("layer") or "条件").strip(),
-            "path": p,
-            "items": _parse_file(p, rs_dir),
-        })
-    if len(want) == 1 and want[0].lower() == "all":
-        return rows
+    rows = _cond_rows(rs_dir)
     known = {r["unit"]: r for r in rows}
     bad = [t for t in want if t not in known]
     if bad:
         raise RulesetSpecError("未知条件标签：%s（收到的值：%r；可用：%s）"
-                               % ("、".join(bad), tags, "、".join(sorted(known)) or "无"))
+                               % ("、".join(bad), tags, _available(tag_index(rs_dir))))
+    for t in want:
+        known[t]["items"] = _parse_file(known[t]["path"], rs_dir)
     return [known[t] for t in want]
 
 

@@ -98,6 +98,7 @@ def build(dry=False, ruleset=None, tags=None):
     made = {}
     for pid, layer, desc, members in PACKS:
         items = []
+        seen = set()
         for L in members:
             docs = layer_docs(L, ruleset)
             if not docs:
@@ -107,14 +108,18 @@ def build(dry=False, ruleset=None, tags=None):
                     it2 = dict(it)
                     it2["_layer"] = L
                     items.append(it2)
-        # 条件条：条目自己的 layer 落在本包成员层里才收
-        for it in cond:
-            lk = rl.layer_key(it.get("layer"))
-            if lk in members:
+                    seen.add(str(it.get("id")))
+            # 条件条：条目自己的 layer 落本层才收，紧跟该层母体条目（layer 序 + 文件内序）
+            for it in cond:
+                if rl.layer_key(it.get("layer")) != L:
+                    continue
+                if str(it.get("id")) in seen:
+                    continue    # 同 id 已在母体里：不重复计入
                 # 去掉只说明来源的 file/_file（_file 是绝对路径，写进包会跨机器失真）
                 it2 = {k: v for k, v in it.items() if k not in ("file", "_file")}
-                it2["_layer"] = lk
+                it2["_layer"] = L
                 items.append(it2)
+                seen.add(str(it.get("id")))
         fmt = ["  逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；",
                "  **不要引用证据原文**。通过/不适用只写判定；不通过必须给两个字段：",
                "    ｜ 缺失：<缺什么，≤15 字> ｜ 改法：「<能直接粘进提示词的一句英文；指名写哪个主体/哪个数值>」",

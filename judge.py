@@ -1062,15 +1062,38 @@ def _cmp_item(it):
 
 
 def merge_cond_tags(units, tags):
-    """把 `_cond/` 里选中标签的条件条并进对应单元（原地改 units）。
+    """把 `_cond/` 里选中标签的条件条**同时**并进层单元与 A/B/C 包单元（原地改 units）。
 
-    归属：条目自带 `layer`（如「L2 演出」）→ 有包时并进成员含该层的包（A/B/C），
-    无包时并进同层单元。同 id 同内容去重（留先出现），同 id 不同内容直接报错——
-    与 ruleset_loader.load 同一口径，不静默覆盖。tags 空 → 原样返回（默认不加载）。
+    归属：条目自带 `layer`（如「L2 演出」）。
+      · 包单元：按条目自己的层归包（A=L1+L2，B=L4+L3+L5，C=L6+L8）；
+      · 层单元：同层的 L* 单元。
+    两处都要并：真跑判定走三包，`judge units`/核对按层看，少并入哪一边都会让
+    「勾了标签条数不对」。以前只并包、不并层，勾选后层侧一条不长。
+    同 id 同内容去重（留先出现），同 id 不同内容直接报错——与 ruleset_loader.load
+    同一口径，不静默覆盖。tags 空 → 原样返回（默认不加载）。
     """
     if not tags:
         return units
     packs = [u for u in units if rl.layer_key(u.get("layer")) in ("A", "B", "C")]
+    by_layer = {}
+    for u in units:
+        lk = rl.layer_key(u.get("layer"))
+        if lk.startswith("L"):
+            by_layer.setdefault(lk, u)
+
+    def _merge_into(tgt, it):
+        have = {x.get("id"): x for x in (tgt.get("items") or []) if isinstance(x, dict)}
+        old = have.get(it["id"])
+        if old is not None:
+            if _cmp_item(old) == _cmp_item(it):
+                return
+            raise SystemExit(
+                "同 id 内容不同，拒绝并入：%s（%s ↔ %s）"
+                % (it["id"], old.get("_file") or old.get("file"), it.get("file")))
+        it2 = dict(it)
+        it2["_from"] = "cond:" + cu["unit"]
+        tgt.setdefault("items", []).append(it2)
+
     for d in units_dirs():
         try:
             conds = rl.cond_units(d, tags)
@@ -1080,33 +1103,15 @@ def merge_cond_tags(units, tags):
         for cu in conds:
             for it in cu["items"]:
                 lk = rl.layer_key(it.get("layer"))
-                cands = packs if packs else [u for u in units
-                                             if rl.layer_key(u.get("layer")) not in ("A", "B", "C")]
-                tgt = None
-                for u in cands:
-                    ulk = rl.layer_key(u.get("layer"))
-                    if ulk in ("A", "B", "C"):
-                        if lk in PACK_MEMBERS.get(ulk, []):
-                            tgt = u
-                            break
-                    elif ulk and ulk == lk:
-                        tgt = u
-                        break
-                if tgt is None:
+                targets = [u for u in packs
+                           if lk in PACK_MEMBERS.get(rl.layer_key(u.get("layer")), [])]
+                if lk in by_layer:
+                    targets.append(by_layer[lk])
+                if not targets:
                     print("  ! 条件条 %s（层 %s）没有归属单元，未并入" % (it.get("id"), lk))
                     continue
-                have = {x.get("id"): x for x in (tgt.get("items") or []) if isinstance(x, dict)}
-                old = have.get(it["id"])
-                if old is not None:
-                    if _cmp_item(old) == _cmp_item(it):
-                        continue
-                    raise SystemExit(
-                        "同 id 内容不同，拒绝并入：%s（%s ↔ %s）"
-                        % (it["id"], old.get("_file") or old.get("file"),
-                           it.get("file")))
-                it2 = dict(it)
-                it2["_from"] = "cond:" + cu["unit"]
-                tgt.setdefault("items", []).append(it2)
+                for tgt in targets:
+                    _merge_into(tgt, it)
     return units
 
 
@@ -1197,27 +1202,10 @@ def _file_section(raw, head_prefix):
 #   · 不传 --tags → always ＋ 按稿子自动推断的标签；
 #   · --tags none → 只要 always；--tags <选择> → 编号 / 轴-值 / 简名 三种写法都认；
 #   · all 拒绝（exit 2）——全选必须逐项写出来，让人看清自己勾了什么。
-COND_AXIS_ORDER = ("画风域", "内容", "结构", "平台", "题材", "阶段")
-# 轴内顺序也写死：编号是给人回填 --tags 用的，必须一眼能记住、换一天还一样。
-# 不用文件名 ASCII 排序（那会把 toon_shaded 排到第 5、has_dialogue 排到第 3），
-# 也不按条目数排（今天 0 条、明天 3 条就换号，回填的编号立刻指错）。
-# 新增标签不在表里 → 自动排到该轴末尾（按文件名），老编号一个不动。
-COND_ORDER = {
-    "画风域": ("toon_shaded", "cel_2d", "cg_3dcg", "ink", "realistic"),
-    "内容": ("has_dialogue", "fight_only", "speed_check", "has_prop", "has_sfx"),
-    "结构": ("single_shot", "has_cut", "continuation", "stitch"),
-    "平台": ("h3",),
-    "题材": ("wuxia", "daily", "horror"),
-    "阶段": ("first_frame", "delivery"),
-}
-
-
-def _tag_rank(axis, unit):
-    """(轴内名次, 是否在册, 名字)：在册的按 COND_ORDER，其余排末尾按文件名。"""
-    seq = COND_ORDER.get(axis) or ()
-    if unit in seq:
-        return (0, seq.index(unit), unit)
-    return (1, 0, unit)
+# 编号表与解析器只在 ruleset_loader 里有一份（COND_AXIS_ORDER / COND_ORDER / resolve_tags）；
+# 这里只留别名与 CLI 语义（all 拒、错误消息带编号清单），不再自己解析。
+COND_AXIS_ORDER = rl.COND_AXIS_ORDER
+COND_ORDER = rl.COND_ORDER
 
 
 class TagError(Exception):
@@ -1234,40 +1222,8 @@ def _ljust_dw(s, w):
 
 
 def cond_index(dirs=None):
-    """`_cond/` 的固定编号清单：[{n, unit, axis, cond, count, path}]。
-
-    编号**固定**：轴序写死 COND_AXIS_ORDER，轴内按 COND_ORDER 的表序，从 1 起连续；
-    表里没有的新标签排到该轴末尾（按文件名）。空标签照样占号——不按「当前命中」跳号，
-    人回填 --tags 才不会勾错。多集（A+B）时同名标签只留先出现的（与 loader 同口径）。
-    """
-    dirs = list(dirs if dirs is not None else units_dirs())
-    rows, seen = [], set()
-    for d in dirs:
-        try:
-            cus = rl.cond_units(d, tags="all")
-        except rl.RulesetError:
-            continue
-        for cu in cus:
-            stem = os.path.splitext(os.path.basename(cu.get("path") or ""))[0]
-            name = (cu.get("unit") or stem or "").strip()
-            if not name or name in seen:
-                continue
-            seen.add(name)
-            rows.append({"unit": name, "stem": stem or name,
-                         "axis": (cu.get("axis") or "").strip() or "（未标轴）",
-                         "cond": (cu.get("条件") or "").strip(),
-                         "count": len(cu.get("items") or []),
-                         "path": cu.get("path")})
-
-    def _key(r):
-        ax = r["axis"]
-        return (COND_AXIS_ORDER.index(ax) if ax in COND_AXIS_ORDER
-                else len(COND_AXIS_ORDER), ax, _tag_rank(ax, r["unit"]))
-
-    rows.sort(key=_key)
-    for i, r in enumerate(rows, 1):
-        r["n"] = i
-    return rows
+    """`_cond/` 的固定编号清单：[{n, unit, axis, cond, count, path}]（实现见 rl.tag_index）。"""
+    return rl.tag_index(list(dirs) if dirs is not None else units_dirs())
 
 
 def tag_index_text(idx):
@@ -1282,41 +1238,27 @@ def tag_index_text(idx):
 def parse_tags(raw, idx):
     """--tags 的值 → 有序去重的 [unit]；None/空 → None（= 未指定，交给调用方推断）。
 
-    `none` → []（只要主库）。编号（1,6）/ 轴-值（画风域/toon_shaded）/ 简名（toon_shaded）
+    解析本身在 rl.resolve_tags（唯一解析器，与 load / build_packs 共用）：
+    `none` → []（只要主库）；编号（1,6）/ 轴-值（画风域/toon_shaded）/ 简名（toon_shaded）
     三种写法都认，可以混写；`none` 与具体标签混写时直接忽略 none（always 本来就恒跑）。
-    `all`（不分大小写）一律拒绝：报错里列出全部编号，逼人逐项写清。
+    `all`（不分大小写）在命令行仍一律拒绝：报错里列出全部编号，逼人逐项写清。
+    认不出 / 越界 → TagError（调用方打编号清单，exit 2）。
     """
     if raw is None:
         return None
     s = str(raw).strip()
     if not s:
         return None
-    parts = [p for p in re.split(r"[,，、;；\s]+", s) if p]
+    parts = rl._tag_tokens(s)
     if not parts:
         return None
     if any(p.lower() == "all" for p in parts):
         raise TagError("不支持 all；要全选请逐个指定：--tags %s"
                        % ",".join(str(r["n"]) for r in idx))
-    by_n = {r["n"]: r["unit"] for r in idx}
-    by_full = {(r["axis"] + "/" + r["unit"]).lower(): r["unit"] for r in idx}
-    by_name = {r["unit"].lower(): r["unit"] for r in idx}
-    out = []
-    for p in parts:
-        q = p.strip()
-        if q.lower() == "none":
-            continue
-        if re.fullmatch(r"\d+", q):
-            n = int(q)
-            name = by_n.get(n)
-            if name is None:
-                raise TagError("编号 %d 越界（只有 1–%d）" % (n, len(idx)))
-        else:
-            name = by_full.get(q.lower()) or by_name.get(q.lower())
-            if name is None:
-                raise TagError("认不出的标签：%s（编号 / 轴/值 / 简名 三种写法都试过）" % q)
-        if name not in out:
-            out.append(name)
-    return out
+    try:
+        return rl.resolve_tags(parts, idx)
+    except rl.RulesetSpecError as e:
+        raise TagError(str(e))
 
 
 def base_count():
