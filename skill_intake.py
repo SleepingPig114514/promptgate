@@ -3396,6 +3396,17 @@ def gate_yaml(path):
     return res
 
 
+def count_fragment(path):
+    """数条款片段里的条目 → (条数, 错误串)。格式错不炸进程（status 只读，不该 exit 9）。"""
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):     # load_fragment 格式错时自己会 print，然后 exit
+            items, _note = load_fragment(path)
+    except SystemExit:
+        return 0, (buf.getvalue().strip() or "格式不合")
+    return len(items), ""
+
+
 def stage_status(label):
     """六阶段判定（纯读文件，不跑 AI、不写盘）→ 每阶段一条 dict。
 
@@ -3406,6 +3417,7 @@ def stage_status(label):
     f3 = os.path.join(OUT_DIR, "%s_02_抽取.md" % label)
     f4a = os.path.join(ROOT, "docs", "条款清单_%s.md" % label)
     f4b = os.path.join(OUT_DIR, "%s_条款.yaml" % label)
+    f4c = os.path.join(OUT_DIR, "%s_02_条款.yaml" % label)
     res = []
 
     # ── S1 节清单：文件在，且含 ≥3 行以 `| ` 开头的表行
@@ -3463,17 +3475,32 @@ def stage_status(label):
                   detail="抽取单 %.0f KB" % (os.path.getsize(f3) / 1024.0))
     res.append(s3)
 
-    # ── S4 条款清单（md 清单 或 条款 yaml 片段，任一即算）
+    # ── S4 条款清单（条款 yaml 为主；md 清单可选，二者任一即算完成）
     s4 = {"no": "S4", "name": "条款清单", "state": "todo", "file": None, "size": "—",
-          "detail": "两处都没有：docs/条款清单_%s.md ／ out/requests/%s_条款.yaml" % (label, label),
-          "action": "待人工/AI：按 %s_02_抽取.md 写出 docs/条款清单_%s.md"
-                    "（表头含 建议 id／归层／出处），再跑 lint --list 自检" % (label, label)}
-    f4 = f4a if os.path.isfile(f4a) else (f4b if os.path.isfile(f4b) else None)
-    if f4:
-        lines = read_lines(f4)
-        s4.update(state="done", file=f4,
-                  size="%d B / %d 行" % (os.path.getsize(f4), len(lines)),
-                  detail="条款清单 %s" % ("md" if f4 == f4a else "yaml"))
+          "detail": "两处都没有：out/requests/%s_02_条款.yaml ／ docs/条款清单_%s.md" % (label, label),
+          "action": "待人工/AI：跑 t02 产 out/requests/%s_02_条款.yaml"
+                    "（能解析出 ≥1 条即算完成；md 清单可选）" % label}
+    n4_err = ""
+    for cand in (f4c, f4b):        # 新命名 `<名>_02_条款.yaml` 优先，老命名 `<名>_条款.yaml` 兼容
+        if not os.path.isfile(cand):
+            continue
+        n4, n4_err = count_fragment(cand)
+        if n4 >= 1:
+            s4.update(state="done", file=cand,
+                      size="%d B / %d 行" % (os.path.getsize(cand), len(read_lines(cand))),
+                      detail="条款片段 %s（%d 条）" % (os.path.basename(cand), n4))
+            break
+        if not n4_err:
+            n4_err = "%s 里 0 条" % os.path.basename(cand)
+    if s4["state"] != "done" and os.path.isfile(f4a):
+        # md 清单老通路：老技能只有这份也算完成，但已不作为新流程必需
+        s4.update(state="done", file=f4a,
+                  size="%d B / %d 行" % (os.path.getsize(f4a), len(read_lines(f4a))),
+                  detail="条款清单 md（仅供人看；入库以 yaml 为准）")
+    if s4["state"] != "done" and n4_err:
+        s4["detail"] = "条款片段解析不出条目：%s" % n4_err
+        s4["action"] = ("待人工：修 out/requests/%s_02_条款.yaml（顶层须是 yaml 列表、≥1 条）"
+                        % label)
     res.append(s4)
 
     # ── S5 裁决：表在，且含「同判法」或「不同判法」
