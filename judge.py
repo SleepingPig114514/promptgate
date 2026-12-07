@@ -739,22 +739,117 @@ SUMMARY_INSTR = """你是影视提示词审查的汇总员。下面是同一个�
 """
 
 
+def _row_fix(v, pass_results, iid):
+    """一条判定的改法原文：先取合并结果，再退回各遍（merge_passes 不保留 fix 字段）。"""
+    for key in ("fix", "fix_hint"):
+        if (v or {}).get(key):
+            return str(v[key])
+    for p in (pass_results or []):
+        rec = (p or {}).get(iid) or {}
+        if rec.get("fix"):
+            return str(rec["fix"])
+    return ""
+
+
+def _summary_rows(cur, layer=""):
+    """结果文件 → 待改行（每条带 源于）。两种格式都认：
+
+    · units_*.json（单元结果）：results[].items 摊平，逐条判据一行；
+    · 旧 judge_*_pass*.json（单规则通道）：results 一条判据一行。
+    只收「不通过 / 未解析」的行——通过/不适用不进修改单。
+    """
+    rows = []
+    for r in (cur.get("results") or []):
+        if not isinstance(r, dict):
+            continue
+        if layer and r.get("layer") and not str(r.get("layer")).startswith(layer):
+            continue
+        items = r.get("items")
+        if isinstance(items, dict):
+            prs = r.get("pass_results") or []
+            for iid, v in items.items():
+                v = v or {}
+                if (v.get("verdict") or "") not in ("不通过", ""):
+                    continue
+                rows.append({
+                    "id": str(iid), "unit": r.get("file") or "",
+                    "seg": r.get("seg", 0), "name": "",
+                    "verdict": v.get("verdict") or "",
+                    "missing": v.get("missing") or "",
+                    "fix": _row_fix(v, prs, iid),
+                    "reason": v.get("reason") or "",
+                    "源于": v.get("源于") or source_of(iid),
+                })
+            continue
+        if (r.get("verdict") or "") not in ("不通过", ""):
+            continue
+        iid = str(r.get("rule_id") or r.get("id") or "")
+        rows.append({
+            "id": iid, "unit": r.get("unit") or "",
+            "seg": r.get("seg", 0), "name": r.get("rule_name") or "",
+            "verdict": r.get("verdict") or "",
+            "missing": r.get("missing") or "",
+            "fix": _row_fix(r, [], iid),
+            "reason": r.get("reason") or "",
+            "源于": r.get("源于") or source_of(iid),
+        })
+    return rows
+
+
+def _row_line(row, mark=""):
+    """修改单一行：`- [id] 段N ｜源于：<来源> ｜判定 ｜缺失/改法`。"""
+    bits = ["- [%s] 段%s ｜源于：%s" % (row.get("id"), row.get("seg"), row.get("源于"))]
+    if row.get("unit"):
+        bits.append("单元=%s" % row["unit"])
+    bits.append("判定=%s" % (row.get("verdict") or "未解析"))
+    if row.get("missing"):
+        bits.append("缺失：%s" % _flat(row["missing"])[:120])
+    if row.get("fix"):
+        bits.append("改法：%s" % _flat(row["fix"])[:160])
+    if mark:
+        bits.append(mark)
+    return " ｜ ".join(bits)
+
+
 def cmd_summary(args):
-    cur = load_run(args.layer, args.pass_no)
+    if getattr(args, "infile", ""):
+        try:
+            cur = json.load(io.open(args.infile, encoding="utf-8"))
+        except Exception as e:
+            print("读不了结果文件：%s（%s）" % (args.infile, e))
+            return 2
+    else:
+        cur = load_run(args.layer, args.pass_no)
     if not cur:
         print("找不到结果文件，先跑 run")
         return 2
-    bad = [r for r in cur["results"] if r["verdict"] in ("不通过", "")]
-    if not bad:
+    rows = _summary_rows(cur, args.layer)
+    if not rows:
         print("没有需要汇总的问题项（全部通过或全部不适用）")
         return 0
 
-    # 报告太长就分批，绝不截断
+    # 来源与冲突：同一 id 两边都有且建议不同 → 标签判据为主，通用那条标「被覆盖」但不删。
+    primary, covered = resolve_source_conflicts(rows)
+    print("========== summary：%s 第 %d 遍 ==========" % (
+        cur.get("layer_name") or args.layer, args.pass_no))
+    print("同处识别：只按同一个 id 认同一处（同镜号+同问题点不可靠 → 未识别同处，仅标注来源）")
+    print("待改清单（脚本维护 · 每条自报来源）：")
+    for row in primary:
+        print(_row_line(row))
+    if covered:
+        print("被标签判据覆盖 %d 条（通用那条不删，原样附在下面，供对照）：" % len(covered))
+        for row in covered:
+            print(_row_line(row, COVERED_MARK))
+    else:
+        print("被标签判据覆盖 0 条")
+
+    # 报告太长就分批，绝不截断（喂给汇总模型的文本同样带 源于，AI 的清单也能自己标来源）
     batches, buf, size = [], [], 0
-    for r in bad:
-        chunk = "【%s 段%d】判定：%s\n证据：%s\n理由：%s\n缺失：%s\n\n" % (
-            r["rule_name"] or r["rule_id"], r["seg"], r["verdict"] or "未解析",
-            r["evidence"], r["reason"], r["missing"])
+    for r in primary:
+        chunk = "【%s 段%d】%s\n源于：%s\n判定：%s\n证据：%s\n理由：%s\n缺失：%s\n\n" % (
+            r.get("name") or r["id"], r["seg"], r["unit"], r.get("源于"),
+            r["verdict"] or "未解析", r.get("evidence") or "", r.get("reason") or "",
+            r.get("missing") or "")
         if size + len(chunk) > 24000 and buf:
             batches.append("".join(buf))
             buf, size = [], 0
@@ -763,16 +858,21 @@ def cmd_summary(args):
     if buf:
         batches.append("".join(buf))
 
-    print("========== summary：%s 第 %d 遍 ==========" % (
-        cur.get("layer_name") or args.layer, args.pass_no))
-    print("问题项 %d 条，分 %d 批汇总" % (len(bad), len(batches)))
+    print("\n问题项 %d 条，分 %d 批汇总（主建议 %d ｜ 被标签判据覆盖 %d）"
+          % (len(rows), len(batches), len(primary), len(covered)))
+    if getattr(args, "dry_run", False):
+        print("（--dry-run：只出脚本维护的待改清单与来源/冲突计数，不调模型）")
+        return 0
+    if not batches:
+        print("（没有可汇总的主建议：问题项全被标签判据覆盖，清单见上）")
+        return 0
 
     os.makedirs(REPORTS_DIR, exist_ok=True)
     os.makedirs(OUT_DIR, exist_ok=True)
     usages = []
     parts = []
     for i, batch in enumerate(batches, 1):
-        prompt = SUMMARY_INSTR + "\n以上是规则判断结果，下面是全部判断：\n\n" + batch
+        prompt = SUMMARY_INSTR + "\n以上是规则判断结果，下面是全部判断（每条都标了源于）：\n\n" + batch
         if len(prompt) > MAX_PROMPT_CHARS:
             print("!! 第 %d 批 prompt 仍超长（%d 字符），请缩小批大小"
                   % (i, len(prompt)))
@@ -789,13 +889,23 @@ def cmd_summary(args):
 
     out_md = os.path.join(REPORTS_DIR, "修改单_%s_pass%d.md"
                           % (args.layer, args.pass_no))
+    # 修改单 md 头部先落「脚本维护」的清单（带来源与覆盖计数），AI 正文接在后面：
+    # 来源是算出来的，不许交给模型转述——模型那份只作建议。
+    _script = ["## 待改清单（脚本维护 · 每条自报来源）", ""]
+    _script += [_row_line(row) for row in primary]
+    if covered:
+        _script += ["", "### 被标签判据覆盖 %d 条（不删，原样附上）" % len(covered), ""]
+        _script += [_row_line(row, COVERED_MARK) for row in covered]
+    _script += ["", "> 同处识别：只按同一个 id 认同一处；同镜号+同问题点未识别同处，仅标注来源。", ""]
     body = "\n\n---\n\n".join(parts) if len(parts) > 1 else (parts[0] if parts else "")
     _tk = sum_tokens(usages)
-    header = ("# 修改单 · %s · 第 %d 遍\n\n> 来源：%s\n> 生成：%s\n> 问题项：%d 条\n> token：%s\n\n---\n\n"
+    header = ("# 修改单 · %s · 第 %d 遍\n\n> 来源：%s\n> 生成：%s\n> 问题项：%d 条"
+              "（主建议 %d ｜ 被标签判据覆盖 %d）\n> token：%s\n\n---\n\n"
               % (cur.get("layer_name") or args.layer, args.pass_no,
                  cur.get("file", ""), time.strftime("%Y-%m-%d %H:%M"),
-                 len(bad), tokens_text(_tk)))
-    io.open(out_md, "w", encoding="utf-8").write(header + body)
+                 len(rows), len(primary), len(covered), tokens_text(_tk)))
+    io.open(out_md, "w", encoding="utf-8").write(
+        header + "\n".join(_script) + "\n---\n\n" + body)
     print("\n" + tokens_text(_tk))
     print("修改单：%s" % out_md)
     return 0
@@ -1136,6 +1246,178 @@ def active_items(d, feats):
         ok, _why = should_run({"applies_if": it.get("applies_if")}, feats)
         (kept if ok else skipped).append(it)
     return kept, skipped
+
+
+# ────────────────── 判据来源：每条判据自报身份（通用 / 标签）──────────────────
+# 库里有两类规则：主库 `L*/`（always，通用判据）与 `_cond/<轴>/<值>.yaml`（标签判据，
+# 条目可以带 `tag: 轴/值`）。判定结果要把「这条判据从哪来」一起带出去，别让人回头看库。
+# 来源是**入口属性**，不是从内容推的：认条目的 `tag`，没 tag 就认文件路径（`_cond/` 下
+# 的上一级目录＝轴、文件名＝值）。不看关键词——同一句话在主库和标签库含义可以不同。
+
+SRC_MAIN = "通用判据"
+SRC_TAG = "标签判据"
+COVERED_MARK = "（被标签判据覆盖）"
+
+_SRC_CACHE = {}
+
+
+def _cond_pos(segs):
+    """路径段里 `_cond` 的位置（精确段名比较；整个工作区路径就叫 …_workspace，不许误判）。"""
+    return segs.index(rl.COND_DIR) if rl.COND_DIR in segs else -1
+
+
+def _tag_label(axis, value):
+    if axis and value:
+        return "%s：%s/%s" % (SRC_TAG, axis, value)
+    if value:
+        return "%s：%s" % (SRC_TAG, value)
+    return SRC_TAG
+
+
+def item_source(it, path=""):
+    """一条判据的「源于」：`通用判据` 或 `标签判据：<轴>/<值>`。
+
+    path：条目自己没带 file/_file 时，代指它所在文件（主库条目由单元文件兜底）。
+    判标签库只看两处证据：条目自带 `tag`，或文件路径落在 `_cond/<轴>/<值>.yaml` 上；
+    `_from: cond:<unit>` 是合并时打的记号，也能认出它是条件条（轴从编号表补）。
+    """
+    it = it if isinstance(it, dict) else {}
+    p = str(it.get("_file") or it.get("file") or path or "").replace("\\", "/")
+    segs = [s for s in p.split("/") if s and s not in (".", "..")]
+    at = _cond_pos(segs)
+    axis = segs[at + 1] if (at >= 0 and len(segs) > at + 1) else ""
+    value = (os.path.splitext(segs[at + 2])[0]
+             if (at >= 0 and len(segs) > at + 2) else "")
+    tag = str(it.get("tag") or "").strip()
+    is_cond = at >= 0 or str(it.get("_from") or "").startswith("cond:")
+    if not is_cond and not tag:
+        return SRC_MAIN
+    if tag:
+        if "/" in tag:
+            a, v = tag.split("/", 1)
+            return _tag_label(a.strip(), v.strip())
+        return _tag_label(axis, tag)
+    if at >= 0:
+        return _tag_label(axis, value)
+    # 只剩 `_from: cond:<unit>`：轴从编号表（唯一出处 rl.tag_index）补
+    unit = str(it.get("_from") or "").split(":", 1)[-1].strip()
+    try:
+        for r in cond_index():
+            if r.get("unit") == unit:
+                return _tag_label(r.get("axis") or "", unit)
+    except Exception:
+        pass
+    return _tag_label("", unit)
+
+
+def source_map(dirs=None):
+    """id → 源于（全库扫一遍，按规则集目录缓存）。同 id 两边都有时以标签库为准。
+
+    只为**没有自带 源于 的老结果**兜底：结果行里已经写了 源于 的，以行为准——
+    那份结果是按当时加载的集算的，不拿现在的库去追认。
+    """
+    key = tuple(dirs) if dirs is not None else ("*",)
+    if key in _SRC_CACHE:
+        return _SRC_CACHE[key]
+    ds = list(dirs) if dirs is not None else list(units_dirs())
+    out = {}
+    try:
+        for d in all_units():
+            for it in (d.get("items") or []):
+                if isinstance(it, dict) and it.get("id"):
+                    out.setdefault(str(it["id"]),
+                                   item_source(it, d.get("_path") or ""))
+    except Exception:
+        pass
+    for d in ds:
+        try:
+            paths = rl.cond_files(d)
+        except Exception:
+            continue
+        for p in paths:
+            try:
+                doc = rl.read_doc(p) or {}
+            except Exception:
+                continue
+            ax = str(doc.get("axis") or "").strip()
+            vl = str(doc.get("unit")
+                     or os.path.splitext(os.path.basename(p))[0]).strip()
+            for it in (doc.get("items") or []):
+                if isinstance(it, dict) and it.get("id"):
+                    out[str(it["id"])] = item_source(dict(it, _file=p),
+                                                     path=p) or _tag_label(ax, vl)
+    _SRC_CACHE[key] = out
+    return out
+
+
+def source_of(iid, fallback=SRC_MAIN, dirs=None):
+    """某个判据 id 的源于（老结果兜底用）。查不到按通用判据算——不许凭空编标签。"""
+    return source_map(dirs).get(str(iid)) or fallback
+
+
+def _src_kind(src):
+    return "tag" if str(src or "").startswith(SRC_TAG) else "main"
+
+
+def _flat(s):
+    return re.sub(r"\s+", " ", s or "").strip()
+
+
+def _suggestion(row):
+    """一条判定的「建议」指纹：判定 ＋ 改法 ＋ 缺失，逐字比较用。
+
+    只比原文，不做语义判断——两条改法用词不同就是不同建议，不许猜它们是不是一个意思。
+    """
+    return "%s|%s|%s" % (row.get("verdict") or "",
+                         _flat(row.get("fix") or ""),
+                         _flat(row.get("missing") or ""))
+
+
+def source_conflicts(rows):
+    """同一处出现两边相反的判定 → {id: 被覆盖的通用条数}。
+
+    「同一处」只认**同一个 id**（id 就是判据身份，可靠）。同镜号＋同问题点没有可靠识别，
+    一律不在这里合并——不许拿关键词猜冲突。建议逐字相同（两边说的一样）不算冲突。
+    """
+    grp = {}
+    for r in (rows or []):
+        if isinstance(r, dict) and r.get("id"):
+            grp.setdefault(str(r["id"]), []).append(r)
+    out = {}
+    for iid, rs in grp.items():
+        tags = [r for r in rs if _src_kind(r.get("源于")) == "tag"]
+        mains = [r for r in rs if _src_kind(r.get("源于")) != "tag"]
+        if not tags or not mains:
+            continue
+        if set(_suggestion(r) for r in tags) == set(_suggestion(r) for r in mains):
+            continue          # 两边说法一样：同 id 重复而已，不是冲突
+        out[iid] = len(mains)
+    return out
+
+
+def resolve_source_conflicts(rows):
+    """按「标签判据优先」把行分成 (主建议, 被覆盖)，并给每条打 源于。
+
+    覆盖规则（只对同一个 id 生效）：标签判据那条当主建议；通用那条**不删**，
+    标 `（被标签判据覆盖）` 交给汇总单列计数。说法一样的直接去重留一条（不标覆盖）。
+    返回 (primary, covered)；两边都没有 rows 时原样返回。
+    """
+    rows = list(rows or [])
+    conf = source_conflicts(rows)
+    if not conf:
+        return rows, []
+    primary, covered = [], []
+    for r in rows:
+        iid = str(r.get("id") or "")
+        if iid not in conf:
+            primary.append(r)
+            continue
+        if _src_kind(r.get("源于")) == "tag":
+            r = dict(r, 主建议=True)
+            primary.append(r)
+        else:
+            covered.append(dict(r, 覆盖=COVERED_MARK))
+    return primary, covered
 
 
 def _file_section(raw, head_prefix):
@@ -1981,6 +2263,15 @@ def cmd_run_unit(args):
         parsed_list = [p if p is not None else {} for p in s["parsed"]]
         pass_valid = [bool(x) for x in s["valid"]]
         merged = merge_passes(items, parsed_list, pass_valid)
+        # 每条判据自报身份：主库 → 通用判据；_cond/ → 标签判据：<轴>/<值>。
+        # 认条目的 tag，没 tag 认文件路径；主库条目拿单元文件兜底（条目本身不带 file）。
+        _srcs = {}
+        for _it in items:
+            if isinstance(_it, dict) and _it.get("id"):
+                _srcs[str(_it["id"])] = item_source(_it, d.get("_path") or "")
+        for _iid, _rec in merged.items():
+            if isinstance(_rec, dict):
+                _rec["源于"] = _srcs.get(str(_iid)) or source_of(_iid)
         usages = s["usages"]
         # 记账三值只在 aggregate_usage 一处算：合计无条件重算、次数按实发遍数、没回 usage 的遍只记数
         _usage, _calls, _missing = aggregate_usage(usages)
@@ -2174,7 +2465,9 @@ def cmd_merge_unit(args):
     fails, nas = [], []
     for r in sorted(d["results"], key=lambda x: (str(x["layer"]), str(x["file"]), x["seg"])):
         for iid, v in r["items"].items():
-            tag = "[%s] %-18s 段%d %-22s" % (str(r["layer"])[:6], r["file"], r["seg"], iid)
+            _src = v.get("源于") or source_of(iid)
+            tag = "[%s] %-18s 段%d %-22s ｜源于：%s" % (
+                str(r["layer"])[:6], r["file"], r["seg"], iid, _src)
             if v["verdict"] == "不通过":
                 fails.append((tag, v))
             elif not v["verdict"]:
@@ -2256,6 +2549,10 @@ def main():
     p = sub.add_parser("summary", help="N+1 汇总出修改单")
     p.add_argument("--layer", required=True)
     p.add_argument("--pass", dest="pass_no", type=int, default=1)
+    p.add_argument("--infile", default="",
+                   help="指定结果 JSON（units_*.json 或 judge_*_pass*.json；默认取 out/judge_<层>_pass<N>.json）")
+    p.add_argument("--dry-run", dest="dry_run", action="store_true",
+                   help="只出脚本维护的待改清单（每条带源于）与冲突计数，不调模型")
     p.set_defaults(func=cmd_summary)
 
     p = sub.add_parser("verify", help="验证据结构，抓假通过")

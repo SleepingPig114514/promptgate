@@ -304,6 +304,23 @@ def _item_layer(iid, fallback=""):
     return _item_layer_map().get(iid) or _lkey(fallback)
 
 
+def _src_of(iid):
+    """判据来源（主库 → 通用判据；_cond/ → 标签判据：<轴>/<值>）。
+
+    唯一实现在 judge.item_source/source_of：这里只兜底老结果——结果行里写了 源于 的
+    以行为准（那份结果是按当时加载的集算的），没有才回库查。
+    """
+    try:
+        import judge as _j
+        return _j.source_of(iid)
+    except Exception:
+        return "通用判据"
+
+
+def _is_tag_src(src):
+    return str(src or "").startswith("标签判据")
+
+
 def _flat(s):
     """压成一行：去换行与多余空白。"""
     return re.sub(r"\s+", " ", s or "").strip()
@@ -345,6 +362,7 @@ def _pass_detail(v, iid, pass_results=None, n_passes=0, layer=""):
         fix_votes = 1
     return {"verdict": (v.get("verdict") or ""), "n": n, "pv": per_pass,
             "fix_votes": fix_votes, "miss": miss_entries, "fix": fix_entries,
+            "源于": v.get("源于") or _src_of(iid),
             "layer": layer or _item_layer(iid)}
 
 
@@ -357,40 +375,69 @@ def _collect_todo(ai_data):
     排序：先按镜号归并（同镜相邻、镜号升序，无镜号 9999 排最后），
     同镜内票数降序，再按废片代价 L4/L5 > L3 > L8 > L6/L2/L1，最后按 id。
     """
-    agg, order = {}, []
+    agg, order = {}, []       # key → 明细（key 一般是 id；冲突时按来源拆成 (id, tag/main)）
+    rows_by_id = {}           # id → 每次出现的明细：只用来认「同处冲突」
     for r in (ai_data or {}).get("results", []):
         for iid, v in (r.get("items") or {}).items():
             d = _pass_detail(v, iid, r.get("pass_results"), r.get("passes"),
                              layer=_item_layer(iid) or _lkey(r.get("layer")))
-            cur = agg.get(iid)
-            if cur is None:
-                agg[iid] = d
+            if iid not in rows_by_id:
+                rows_by_id[iid] = []
                 order.append(iid)
-                continue
-            # 同 id 落到多个单元（极少见）：票数取大，明细直并；「未判」不许覆盖已判出的结论
-            if d["verdict"] == "未判" and cur["verdict"] != "未判":
-                cur["miss"] += d["miss"]
-                cur["fix"] += d["fix"]
-                continue
-            if d["fix_votes"] > cur["fix_votes"]:
-                cur["fix_votes"] = d["fix_votes"]
-            if d["verdict"] == "不通过":
-                cur["verdict"] = "不通过"
-            elif d["verdict"] != "未判" and cur["verdict"] == "未判":
-                cur["verdict"] = d["verdict"]
-            if d["n"] > cur["n"]:
-                cur["n"], cur["pv"] = d["n"], d["pv"]
+            rows_by_id[iid].append(d)
+    # 同处冲突：同一 id 在主库与标签库都判了、建议不同 → 标签判据为主，通用那条不删、
+    # 标「被标签判据覆盖」（只按 id 认同一处；同镜号+同问题点没有可靠识别，不合并）。
+    _conf = {}
+    try:
+        import judge as _j
+        _rows = [{"id": str(i), "源于": d.get("源于"), "verdict": d.get("verdict"),
+                  "fix": _flat(" ".join(t for _p, t in (d.get("fix") or []))),
+                  "missing": _flat(" ".join(t for _p, t in (d.get("miss") or [])))}
+                 for i, ds in rows_by_id.items() for d in ds]
+        _conf = _j.source_conflicts(_rows)
+    except Exception:
+        _conf = {}
+
+    def _merge(cur, d):
+        # 同 id 落到多个单元（极少见）：票数取大，明细直并；「未判」不许覆盖已判出的结论
+        if d["verdict"] == "未判" and cur["verdict"] != "未判":
             cur["miss"] += d["miss"]
             cur["fix"] += d["fix"]
-    todo, pend = [], []
+            return
+        if d["fix_votes"] > cur["fix_votes"]:
+            cur["fix_votes"] = d["fix_votes"]
+        if d["verdict"] == "不通过":
+            cur["verdict"] = "不通过"
+        elif d["verdict"] != "未判" and cur["verdict"] == "未判":
+            cur["verdict"] = d["verdict"]
+        if d["n"] > cur["n"]:
+            cur["n"], cur["pv"] = d["n"], d["pv"]
+        cur["miss"] += d["miss"]
+        cur["fix"] += d["fix"]
+
     for iid in order:
-        d = agg[iid]
+        ds = rows_by_id[iid]
+        _split = str(iid) in _conf
+        for d in ds:
+            d = dict(d, **{"id": iid})
+            key = (str(iid), "tag" if _is_tag_src(d.get("源于")) else "main") \
+                if _split else iid
+            cur = agg.get(key)
+            if cur is None:
+                agg[key] = d
+            else:
+                _merge(cur, d)
+    todo, pend = [], []
+    for key, d in agg.items():
         if d["verdict"] == "未判":
             continue
         # 票数＝优先级，不是采纳闸：有一遍判不通过就进清单
         if d["verdict"] == "不通过" or d["fix_votes"] >= 1:
             d["shot"] = _shot_of(d)
-            todo.append((iid, d))
+            d["源于"] = d.get("源于") or "通用判据"
+            # 冲突拆开后：标签那条是主建议；通用那条留着，标被覆盖（汇总里单列计数）
+            d["覆盖"] = isinstance(key, tuple) and key[1] == "main"
+            todo.append((d.get("id") or key, d))
     todo.sort(key=lambda x: (x[1]["shot"],
                              -x[1]["fix_votes"],
                              COST_RANK.get(x[1].get("layer"), 9),
@@ -526,19 +573,25 @@ def _write_todo(layer_key, ai_data, path=""):
     while end < len(lines) and not lines[end].startswith("## "):
         end += 1
     block = [""]
+    _ncover = sum(1 for _iid, _d in todo if _d.get("覆盖"))
     if todo:
         block += ["%s ｜ %s" % (TODO_HEAD, layer_key),
                   "  （按镜号归并：同镜相邻、镜号升序，无镜号排最后；"
                   "同镜内票数降序、同票按废片代价 L4/L5 > L3 > L8 > L6/L2/L1。"
-                  "采纳由上级决定；本清单只列判定与改法原文）"]
+                  "采纳由上级决定；本清单只列判定与改法原文。每条末尾自报来源）"]
         for gi, (shot, grp) in enumerate(_group_by_shot(todo)):
             if gi:
                 block.append("")
             block.append(_shot_head(shot))
             for iid, d in grp:
-                block.append("  - [ ] %s：%s ｜ %s"
-                             % (iid, _vote_line("不通过", d), d.get("layer") or "?"))
+                block.append("  - [ ] %s：%s ｜ %s ｜源于：%s%s"
+                             % (iid, _vote_line("不通过", d), d.get("layer") or "?",
+                                d.get("源于") or "通用判据",
+                                "（被标签判据覆盖）" if d.get("覆盖") else ""))
                 block += _detail_lines(d)
+        if _ncover:
+            block += ["", "  被标签判据覆盖 %d 条（同一 id 两边都判了且建议不同：主建议取标签判据，"
+                          "通用那条不删，标（被标签判据覆盖））" % _ncover]
     if pend:
         block += ([""] if todo else []) + [PEND_HEAD]
         for iid, d in pend:
@@ -745,6 +798,20 @@ def build_report(path, regex_fails, regex_warns, regex_raw,
             else:
                 ai_na.append(rec)
 
+    # 被标签判据覆盖（同一 id 两边都判了且建议不同）：只按 id 认同一处，供总览单列计数
+    _n_cover = 0
+    try:
+        import judge as _j
+        _crows = [{"id": str(r["id"]),
+                   "源于": r["v"].get("源于") or _src_of(r["id"]),
+                   "verdict": r["v"].get("verdict"),
+                   "fix": _flat(r["v"].get("fix") or ""),
+                   "missing": _flat(r["v"].get("missing") or "")}
+                  for r in ai_fails]
+        _n_cover = sum(_j.source_conflicts(_crows).values())
+    except Exception:
+        _n_cover = 0
+
     A("## 总览")
     A("")
     A("| 项 | 数值 |")
@@ -765,6 +832,7 @@ def build_report(path, regex_fails, regex_warns, regex_raw,
         A("| 档位 / 遍数 | %s |" % "；".join(_tier_rows))
     A("| AI 建议（不决定通过） | %d 条（%s） |"
       % (len(ai_fails), _tally_text(_vt, _vf, _vn)))
+    A("| AI 建议 · 被标签判据覆盖 | %d 条（同一 id 两边相反时取标签判据） |" % _n_cover)
     A("| AI 层未解析 | %d 项 |" % len(ai_bad))
     A("| AI 层未判（有效票不足） | **%d 项** |" % len(ai_undecided))
     A("| AI 层有效遍不足的单元 | **%d 个** |" % len(bad_passes))
@@ -866,7 +934,9 @@ def build_report(path, regex_fails, regex_warns, regex_raw,
                 A("")
                 for rec, d in _by_shot[_shot]:
                     v = rec["v"]
-                    A("- `%s`：%s" % (rec["id"], _vote_line("不通过", d)))
+                    A("- `%s`：%s ｜源于：%s"
+                      % (rec["id"], _vote_line("不通过", d),
+                         d.get("源于") or _src_of(rec["id"])))
                     if rec.get("disagree") is not None:
                         A("  - 两遍不一致：%s" % " / ".join(str(x) for x in rec["disagree"]))
                     for pno, txt in d["miss"]:
