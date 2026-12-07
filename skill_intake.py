@@ -27,7 +27,9 @@
              ——它只负责「送单＋落盘」，不判对错，也不入库
     status   六阶段进度表（S1 节清单／S2 节分类／S3 抽取单／S4 条款清单／S5 裁决／S6 过闸）：
              逐技能判产物落没落盘、下一步该跑哪条命令。纯读文件——不跑 AI、不写盘（含 out/）；
-             S6 只在 `<技能>_条款.yaml` 存在时对默认集跑一次 lint 的四道门槛。
+             条款文件（S4/S5/S6）统一走 clause_files()：按 out/requests/<名>_02_条款.yaml →
+             <名>_条款.yaml → docs/条款清单_<名>.md 取实际存在者；S6 取其中的 yaml 对默认集
+             跑一次 lint 的四道门槛，无 yaml 才回退 md（md 无法机跑，标待产 yaml）。
              0 全部技能全过 ／ 3 有技能未完成 ／ 2 参数错
 
 它刻意不做什么（语义判定一律留给 AI，脚本越界就会不可复核）：
@@ -3189,18 +3191,6 @@ def discover_skills():
             if os.path.isfile(os.path.join(base, d, "SKILL.md"))]
 
 
-def resolve_skill_dir(raw):
-    """技能目录参数 → 绝对路径；不存在 / 不是技能目录 → 【参数错】退 2。"""
-    p = raw
-    if not os.path.isabs(p) and not os.path.isdir(p):
-        p = os.path.join(ROOT, raw)
-    if not os.path.isdir(p):
-        die_bad_arg("技能目录不存在：%s（相对路径按当前目录找，找不到再按 promptgate 根找）" % raw)
-    if not os.path.isfile(os.path.join(p, "SKILL.md")):
-        die_bad_arg("不是技能目录（没有 SKILL.md）：%s" % rel(p))
-    return os.path.abspath(p)
-
-
 def s2_marks(lines):
     """→ (分类列已标行数, 有「分类结果」节, 有汇总行)。"""
     n = 0
@@ -3407,17 +3397,49 @@ def count_fragment(path):
     return len(items), ""
 
 
+def clause_files(label):
+    """条款文件的唯一解析处：按优先级返回**实际存在**的条款文件（可能 0–3 个）。
+
+    顺序：out/requests/<名>_02_条款.yaml（新命名）→ out/requests/<名>_条款.yaml（老命名）
+          → docs/条款清单_<名>.md（md 清单，仅供人看）。
+    S4 取首个可用项当「条款清单」；S5 的 dups 命令指向首项；S6 取其中 yaml 过闸。
+    各阶段一律调本函数取路径，禁止再各自拼 `%s_条款.yaml` 之类的文件名——命名一改，
+    拼错的地方就会静默当成「文件不存在」。
+    """
+    cands = [
+        os.path.join(OUT_DIR, "%s_02_条款.yaml" % label),
+        os.path.join(OUT_DIR, "%s_条款.yaml" % label),
+        os.path.join(ROOT, "docs", "条款清单_%s.md" % label),
+    ]
+    return [p for p in cands if os.path.isfile(p)]
+
+
+def clause_yaml(label):
+    """clause_files 里第一个 yaml/.yml（优先级最高者），没有返回 None。"""
+    for p in clause_files(label):
+        if p.lower().endswith((".yaml", ".yml")):
+            return p
+    return None
+
+
+def clause_md(label):
+    """clause_files 里第一个 .md，没有返回 None。"""
+    for p in clause_files(label):
+        if p.lower().endswith(".md"):
+            return p
+    return None
+
+
 def stage_status(label):
     """六阶段判定（纯读文件，不跑 AI、不写盘）→ 每阶段一条 dict。
 
     字段：no/name/state(done|na|todo)/file(绝对或 None)/size/detail/action
-    state：done 已完成 · na 不适用（S6 无 yaml 可过闸）· todo 未完成
+    state：done 已完成 · na 不适用（既无 yaml 也无 md 条款文件）· todo 未完成
+    条款文件（S4/S5/S6）统一走 clause_files()，不在此处拼文件名。
     """
     f1 = os.path.join(OUT_DIR, "%s_01_节清单.md" % label)
     f3 = os.path.join(OUT_DIR, "%s_02_抽取.md" % label)
-    f4a = os.path.join(ROOT, "docs", "条款清单_%s.md" % label)
-    f4b = os.path.join(OUT_DIR, "%s_条款.yaml" % label)
-    f4c = os.path.join(OUT_DIR, "%s_02_条款.yaml" % label)
+    cl_files = clause_files(label)          # 条款文件唯一来源：yaml 优先，md 兜底
     res = []
 
     # ── S1 节清单：文件在，且含 ≥3 行以 `| ` 开头的表行
@@ -3481,8 +3503,8 @@ def stage_status(label):
           "action": "待人工/AI：跑 t02 产 out/requests/%s_02_条款.yaml"
                     "（能解析出 ≥1 条即算完成；md 清单可选）" % label}
     n4_err = ""
-    for cand in (f4c, f4b):        # 新命名 `<名>_02_条款.yaml` 优先，老命名 `<名>_条款.yaml` 兼容
-        if not os.path.isfile(cand):
+    for cand in cl_files:                        # 按 clause_files 优先级：yaml 先，md 后
+        if not cand.lower().endswith((".yaml", ".yml")):
             continue
         n4, n4_err = count_fragment(cand)
         if n4 >= 1:
@@ -3492,11 +3514,15 @@ def stage_status(label):
             break
         if not n4_err:
             n4_err = "%s 里 0 条" % os.path.basename(cand)
-    if s4["state"] != "done" and os.path.isfile(f4a):
-        # md 清单老通路：老技能只有这份也算完成，但已不作为新流程必需
-        s4.update(state="done", file=f4a,
-                  size="%d B / %d 行" % (os.path.getsize(f4a), len(read_lines(f4a))),
-                  detail="条款清单 md（仅供人看；入库以 yaml 为准）")
+    if s4["state"] != "done":
+        for cand in cl_files:
+            if not cand.lower().endswith(".md"):
+                continue
+            # md 清单老通路：老技能只有这份也算完成，但已不作为新流程必需
+            s4.update(state="done", file=cand,
+                      size="%d B / %d 行" % (os.path.getsize(cand), len(read_lines(cand))),
+                      detail="条款清单 md（仅供人看；入库以 yaml 为准）")
+            break
     if s4["state"] != "done" and n4_err:
         s4["detail"] = "条款片段解析不出条目：%s" % n4_err
         s4["action"] = ("待人工：修 out/requests/%s_02_条款.yaml（顶层须是 yaml 列表、≥1 条）"
@@ -3504,9 +3530,13 @@ def stage_status(label):
     res.append(s4)
 
     # ── S5 裁决：表在，且含「同判法」或「不同判法」
+    s5_clause = cl_files[0] if cl_files else None
+    s5_action = ("python skill_intake.py dups %s  →  再交 AI/人填「判定」列"
+                 % rel(s5_clause)) if s5_clause else \
+                "先完成 S4 产条款（out/requests/%s_02_条款.yaml），再 dups 出裁决表" % label
     s5 = {"no": "S5", "name": "裁决", "state": "todo", "file": None, "size": "—",
           "detail": "无裁决表（out/requests/_03_裁决.md 也没有点名本技能的）",
-          "action": "python skill_intake.py dups docs/条款清单_%s.md  →  再交 AI/人填「判定」列" % label}
+          "action": s5_action}
     f5s = s5_files(label)
     if f5s:
         text = "\n".join("\n".join(read_lines(p)) for p in f5s)
@@ -3532,17 +3562,18 @@ def stage_status(label):
         s5["fill"] = (0, 0)
     res.append(s5)
 
-    # ── S6 过闸：有条款 yaml 才对默认集跑一次 lint（四门槛），没有就标 —
+    # ── S6 过闸：从 clause_files 取 yaml 对默认集跑一次 lint（四门槛）；无 yaml 才回退 md
+    cl_yaml, cl_md = clause_yaml(label), clause_md(label)
     s6 = {"no": "S6", "name": "过闸", "state": "na", "file": None, "size": "—",
-          "detail": "无 out/requests/%s_条款.yaml，无对象可过闸（不适用）" % label,
+          "detail": "无条款文件（clause_files 既无 yaml 也无 md），无对象可过闸（不适用）",
           "action": "—"}
-    if os.path.isfile(f4b):
-        g = gate_yaml(f4b)
-        s6.update(file=f4b,
-                  size="%d B / %d 行" % (os.path.getsize(f4b), len(read_lines(f4b))))
+    if cl_yaml:
+        g = gate_yaml(cl_yaml)
+        s6.update(file=cl_yaml,
+                  size="%d B / %d 行" % (os.path.getsize(cl_yaml), len(read_lines(cl_yaml))))
         if g["error"]:
             s6.update(state="todo", detail=g["error"],
-                      action="待人工：修 %s 的 yaml 格式后再查 status" % rel(f4b))
+                      action="待人工：修 %s 的 yaml 格式后再查 status" % rel(cl_yaml))
         elif g["ok"]:
             s6.update(state="done",
                       detail="四门槛 %d/%d 条过（默认集 %s）" % (
@@ -3552,7 +3583,15 @@ def stage_status(label):
                       detail="四门槛 %d/%d 条过、%d 条不过（默认集 %s）：%s" % (
                           g["npass"], g["total"], len(g["fails"]), g["ruleset"],
                           "；".join(g["fails"][:3])))
-            s6["action"] = "待人工：按 lint 结果改 %s（出处漂移／id 撞集／缺改法）" % rel(f4b)
+            s6["action"] = "待人工：按 lint 结果改 %s（出处漂移／id 撞集／缺改法）" % rel(cl_yaml)
+    elif cl_md:
+        # yaml 不存在才回退 md：四门槛（gate_yaml）只吃 yaml 片段，md 清单无法机跑 → 标 todo 指向产 yaml
+        s6.update(state="todo", file=cl_md,
+                  size="%d B / %d 行" % (os.path.getsize(cl_md), len(read_lines(cl_md))),
+                  detail="只有 md 条款清单（%s），四门槛只能跑 yaml 片段；先产 "
+                         "out/requests/%s_02_条款.yaml 再过闸" % (os.path.basename(cl_md), label))
+        s6["action"] = ("先产 out/requests/%s_02_条款.yaml（t02）再过闸；"
+                        "md 清单仅供人看，无法机跑四门槛" % label)
     res.append(s6)
     return res
 
@@ -3562,7 +3601,7 @@ def status_all():
     if not names:
         die_not_found("skills/ 下没有含 SKILL.md 的技能目录：%s" % rel(skills_root()))
     width = max(len(n) for n in names)
-    out("[status] 技能进度：%d 个技能（S6 的 — ＝ 无 out/requests/<技能>_条款.yaml 可过闸，不是漏项）"
+    out("[status] 技能进度：%d 个技能（S6 的 — ＝ 无条款 yaml 可过闸：既无 yaml 也无 md 时「不适用」，仅 md 时待产 yaml）"
         % len(names))
     out("")
     out("| 技能 | S1 | S2 | S3 | S4 | S5 | S6 | 下一步 |")
@@ -3606,9 +3645,12 @@ def status_all():
 
 
 def status_one(raw):
-    p = resolve_skill_dir(raw)
-    label = skill_label_from_dir(p)
+    # 裸名解析与 survey/extract 用同一个 resolve_skill_arg（skills/<名> 兜底），不另写解析
+    p = os.path.abspath(resolve_skill_arg(raw))
     md = os.path.join(p, "SKILL.md")
+    if not os.path.isfile(md):
+        die_bad_arg("不是技能目录（没有 SKILL.md）：%s" % rel(p))
+    label = skill_label_from_dir(p)
     st = stage_status(label)
     out("[status] 技能：%s" % label)
     out("技能目录：%s（SKILL.md %d 行）" % (rel(p), len(read_lines(md))))
@@ -3769,8 +3811,9 @@ def main():
         help="六阶段进度表（纯读文件）；0 全完成 / 3 有技能未完成 / 2 参数错",
         description="status —— 逐技能判 S1 节清单／S2 节分类／S3 抽取单／S4 条款清单／\n"
                     "S5 裁决／S6 过闸 是否已落盘。纯读：不跑 AI、不写盘（含 out/）。\n"
-                    "S6 只在 out/requests/<技能>_条款.yaml 存在时，对默认集跑一次 lint\n"
-                    "的四道门槛（现场调函数，不起子进程）；没有该文件标 —（不适用）。",
+                    "S6 从 clause_files（_02_条款.yaml → _条款.yaml → 条款清单_<名>.md）取 yaml，\n"
+                    "对默认集跑一次 lint 的四道门槛（现场调函数，不起子进程）；无 yaml 才回退 md\n"
+                    "（md 无法机跑，标待产 yaml）；既无 yaml 也无 md 标 —（不适用）。",
         epilog="例：python skill_intake.py status            # ＝ --all\n"
                "     python skill_intake.py status --all\n"
                "     python skill_intake.py status skills/h3-prompt-writing\n"
