@@ -591,110 +591,65 @@ def parse_output(text):
 
 # ───────────────────────────── run ─────────────────────────────
 
+def _layer_arg_strict(layer, units):
+    """`run --layer` 认的形状：精确层名/单元名，或 `L4`/`L4_分镜`/`A`（字母+可选数字+分隔符）。
+
+    英文旧层名（acting / script …）不在其中——那是已封的单规则通道，不许悄悄接到别的包上。
+    """
+    s = (layer or "").strip()
+    if not s:
+        return False
+    if any(u.get("layer") == s or u.get("_file") == s for u in units):
+        return True
+    return bool(re.match(r"^[A-Za-z]\d*([ _-].*)?$", s))
+
+
+def unit_for_layer(layer, units=None):
+    """`--layer` → 该层的单元（精确层名/文件名优先，其次按 layer key：`L4_分镜`/`L4` 都认）。
+
+    取不到 / 同 key 命中多个 → 打印候选清单，返回 None（调用方 exit 2），不猜。
+    """
+    units = all_units() if units is None else units
+    layer = (layer or "").strip()
+    cands = [u for u in units if u.get("layer") == layer or u.get("_file") == layer]
+    if not cands:
+        key = rl.layer_key(layer)
+        cands = [u for u in units if key and rl.layer_key(u.get("layer")) == key]
+    if len(cands) == 1:
+        return cands[0]
+    if not cands:
+        print("【参数错】找不到层 %s 对应的单元。可用的层：" % layer)
+    else:
+        print("【参数错】层 %s 命中 %d 个单元，请用 unit --unit 指定：" % (layer, len(cands)))
+    for u in (cands or units):
+        print("  %-22s %s" % (u.get("_file"), u.get("layer") or ""))
+    return None
+
+
 def cmd_run(args):
-    # 旧单规则通道已封：它直接吃静态 output_format，判定按编号对齐会串位。
-    # 不删实现，只封入口——统一走 step_run.py / unit 单元通道。
-    print("【拒用】旧单规则通道已停用（判定按编号对齐会串位）。请用 step_run.py，或 judge.py run-unit / units。")
-    raise SystemExit(2)
+    """`run --layer X` 走单元通道：等价 `unit --unit <该层单元>`，参数（含 --tags/--ruleset）都接。
 
-    d, path = load_layer(args.layer)
-    rules = ai_rules(d)
-    if not rules:
-        print("本层没有 AI 规则：%s（%s）" % (args.layer, d.get("layer_name", "")))
-        return 0
-
-    raw = io.open(args.file, encoding="utf-8").read()
-    blocks = get_blocks(raw)
-    if not blocks:
-        print("找不到任何 detailed_description 块：%s" % args.file)
+    旧单规则通道已封：它直接吃静态 output_format，判定按编号对齐会串位。
+    --tags/--ruleset 的解析与打印与 `unit` 共用 start_tags()（只一份实现）；
+    不传 --tags → 按稿自动推断；all → exit 2。`--pass` 传 0 ＝ 只打印将跑条数、不发请求。
+    """
+    units = all_units()
+    if not _layer_arg_strict(args.layer, units):
+        # 旧单规则通道已封（原文案照旧）：它直接吃静态 output_format，判定按编号对齐会串位。
+        # 旧英文层名（acting/script…）也没有对应单元，按同一句拒用，不去猜别的包。
+        print("【拒用】旧单规则通道已停用（判定按编号对齐会串位）。请用 step_run.py，或 judge.py unit --unit。")
         return 2
-    segs = [(i, segment_text(b)) for i, b in enumerate(blocks, 1)]
-
-    tasks = []
-    for rule in rules:
-        for seg_no, seg in segs:
-            prompt = build_prompt(rule, seg, seg_no, d)
-            tasks.append((rule, seg_no, prompt))
-
-    print("========== judge run ==========")
-    print("文件：%s" % os.path.basename(args.file))
-    print("层：%s（%s）" % (args.layer, d.get("layer_name", "")))
-    print("[档位] 本层 %s ｜ %s ｜ 1 遍（每条规则各 1 次调用）"
-          % (args.layer, reasoning_of(args.layer)))
-    print("规则：%d 条 AI  ·  段数：%d  ·  任务：%d 次调用"
-          % (len(rules), len(segs), len(tasks)))
-    over = [t for t in tasks if len(t[2]) > MAX_PROMPT_CHARS]
-    if over:
-        print("!! 有 %d 条 prompt 超过 %d 字符，会直接报错（不截断）："
-              % (len(over), MAX_PROMPT_CHARS))
-        for rule, seg_no, p in over[:3]:
-            print("   %s 段%d：%d 字符" % (rule["id"], seg_no, len(p)))
+    d = unit_for_layer(args.layer, units)
+    if d is None:
         return 2
-
-    os.makedirs(OUT_DIR, exist_ok=True)
-    results = []
-    total_cost = 0.0
-    done = 0
-    t_start = time.time()
-
-    def work(task):
-        rule, seg_no, prompt = task
-        _t0 = time.time()
-        tag = "%s_s%d" % (rule["id"], seg_no)
-        text, usage, elapsed, err = call_judge(prompt, tag, reasoning_of(args.layer))
-        parsed = parse_output(text) if text else {}
-        return {
-            "rule_id": rule["id"], "rule_name": rule.get("name", ""),
-            "hard": rule.get("hard", False),
-            "seg": seg_no, "elapsed_s": round(elapsed, 1),
-            "wall_s": round(time.time() - _t0, 1),
-            "error": err,
-            "raw": text,
-            "verdict": parsed.get("verdict", ""),
-            "evidence": parsed.get("evidence", ""),
-            "reason": parsed.get("reason", ""),
-            "missing": parsed.get("missing", ""),
-            "parse_error": parsed.get("parse_error", ""),
-            "usage": usage,
-        }
-
-    with ThreadPoolExecutor(max_workers=args.workers) as ex:
-        futures = {ex.submit(work, t): t for t in tasks}
-        for fut in as_completed(futures):
-            r = fut.result()
-            results.append(r)
-            done += 1
-            if r["usage"]:
-                total_cost += r["usage"].get("estimated_cost_usd") or 0
-            flag = "x" if r["verdict"] == "不通过" else ("~" if r["verdict"] == "不适用"
-                                                        else ("!" if r["error"] else "OK"))
-            print("  [%2d/%2d] %-4s %-26s 段%d %5.1fs %s"
-                  % (done, len(tasks), flag, r["rule_id"], r["seg"],
-                     r["elapsed_s"], (r["error"] or r["verdict"])[:24]))
-
-    out_path = os.path.join(OUT_DIR, "judge_%s_pass%d.json"
-                            % (args.layer, args.pass_no))
-    payload = {
-        "layer": args.layer,
-        "layer_name": d.get("layer_name", ""),
-        "file": os.path.abspath(args.file),
-        "pass": args.pass_no,
-        "ran_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "total_elapsed_s": round(time.time() - t_start, 1),
-        "estimated_cost_usd": round(total_cost, 6),
-        "results": sorted(results, key=lambda x: (x["rule_id"], x["seg"])),
-    }
-    io.open(out_path, "w", encoding="utf-8").write(
-        json.dumps(payload, ensure_ascii=False, indent=2))
-
-    print("\n耗时 %.1f 秒  %s"
-          % (time.time() - t_start, tokens_text(sum_tokens([r.get("usage") for r in results]))))
-    print("结果：%s" % out_path)
-    errs = [r for r in results if r["error"]]
-    if errs:
-        print("!! %d 条有错误，先处理错误再 merge" % len(errs))
-        return 1
-    return 0
+    print("【单元通道】层 %s → 单元 %s（旧单规则通道已封）"
+          % (args.layer, d.get("_file") or d.get("unit")))
+    ns = argparse.Namespace(**vars(args))
+    ns.all = False
+    ns.unit = d.get("_file") or d.get("unit")
+    ns.pass_map = "%s:%d" % ((d.get("layer") or "").split()[0] or args.layer,
+                             max(int(getattr(args, "pass_no", 1) or 0), 0))
+    return cmd_run_unit(ns)
 
 
 # ───────────────────────────── merge ─────────────────────────────
@@ -1305,6 +1260,34 @@ def print_checklist(idx, chosen, inferred=None, base=None, total=None):
     return total
 
 
+def start_tags(raw, tags_raw="", idx=None):
+    """`--tags` 的唯一启动解析（run 与 unit 共用：解析 + 【启用条件】打印只此一份）。
+
+    tags_raw 空 → 按稿自动推断（raw 也空才退回只主库）；`none` → 只主库；
+    编号 `1,6` / 轴-值 `画风域/toon_shaded` / 简名 `toon_shaded` → 追加；`all` → 拒绝。
+    返回 (chosen, inferred, rc)；rc=2 表示参数错（已打印【参数错】+ 编号清单）。
+    """
+    idx = cond_index() if idx is None else idx
+    try:
+        chosen = parse_tags(tags_raw, idx)
+    except TagError as e:
+        print("【参数错】%s" % e)
+        for line in tag_index_text(idx):
+            print(line)
+        return None, None, 2
+    inferred = None
+    if chosen is None:
+        if raw:
+            chosen, why, warns = infer_tags(raw, idx)
+            inferred = why
+            for w in warns:
+                print(w, file=sys.stderr)
+        else:
+            chosen = []
+    print_checklist(idx, chosen, inferred=inferred, total=count_with(chosen))
+    return chosen, inferred, 0
+
+
 # ---- 稿内「## 声明」表 → 标签（声明优先，缺失/留空回落正则）----
 _DECL_BOOLS = (
     ("has_dialogue", ("有台词", "台词", "对白", "dialogue")),
@@ -1828,22 +1811,13 @@ def merge_passes(items, parsed_list, pass_valid=None):
 def cmd_run_unit(args):
     raw0 = io.open(args.file, encoding="utf-8").read()
     feats = detect_features(raw0)
-    # 条件标签：--tags 显式 → 三种写法解析；不传 → 按稿子自动推断（always 恒跑，标签只追加）
+    # 条件标签：--tags 显式 → 三种写法解析；不传 → 按稿子自动推断（always 恒跑，标签只追加）。
+    # 解析与打印只走 start_tags()（`judge run --layer` 也调它，两边不许各写一份）。
     idx = cond_index()
-    try:
-        chosen = parse_tags(getattr(args, "tags", ""), idx)
-    except TagError as e:
-        print("【参数错】%s" % e)
-        for line in tag_index_text(idx):
-            print(line)
-        return 2
-    inferred = None
-    if chosen is None:
-        chosen, why, warns = infer_tags(raw0, idx)
-        inferred = why
-        for w in warns:
-            print(w, file=sys.stderr)
-    print_checklist(idx, chosen, inferred=inferred, total=count_with(chosen))
+    chosen, inferred, _rc = start_tags(raw0, getattr(args, "tags", ""), idx)
+    if _rc:
+        return _rc
+    base_units = all_units()                 # 未并条件条的干净副本（all_units 每次重读文件）
     _units = merge_cond_tags(all_units(), chosen)
     if args.all:
         units = _units
@@ -1870,6 +1844,17 @@ def cmd_run_unit(args):
     def passes_of(d):
         key = (d.get("layer") or "").split()[0] if d.get("layer") else ""
         return pmap.get(key, 1)
+
+    # 启动即报将跑条数（在取段之前打：稿里没有 detailed_description 也能先看到勾选效果）。
+    # 判据数 = applies_if 过滤后的条目数；基线 = 同一单元未并条件条时的条数。
+    # 勾了标签但这里没涨，就是标签没并进这个单元（run/unit 两个入口共用本行，口径必须一致）。
+    n_items = sum(len(active_items(d, feats)[0]) for d in targets)
+    n_base = 0
+    for _d in targets:
+        _b = _unit_by_name(base_units, _d.get("_file"))
+        n_base += len(active_items(_b if _b else _d, feats)[0])
+    print("【将跑】判据 %d 条（always 基线 %d ＋ 条件 %d）｜单元 %d 个"
+          % (n_items, n_base, n_items - n_base, len(targets)))
 
     raw = raw0
     blocks = get_blocks(raw)
@@ -2227,11 +2212,17 @@ def main():
     ap = argparse.ArgumentParser(description="AI 判断层：按规则逐条判提示词")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("run", help="并发跑一层规则")
+    p = sub.add_parser("run", help="并发跑一层规则（走单元通道；--tags/--ruleset 与 unit 同口径）")
     p.add_argument("--file", required=True)
-    p.add_argument("--layer", required=True)
-    p.add_argument("--pass", dest="pass_no", type=int, default=1)
+    p.add_argument("--layer", required=True,
+                   help="层名/层 key（L4_分镜 / L4 都行），映射到该层的判定单元")
+    p.add_argument("--pass", dest="pass_no", type=int, default=1,
+                   help="这一层跑几遍（0＝只打印将跑条数，不发请求）")
     p.add_argument("--workers", type=int, default=DEFAULT_WORKERS)
+    p.add_argument("--tags", default="",
+                   help="条件标签：编号 1,6 / 轴-值 / 简名，可混写；none=只要主库；不传=按稿子自动推断；all 被拒")
+    p.add_argument("--ruleset", default=None,
+                   help="规则集名/路径（如 rulesets/v0.1_antidestroy、v0.1_antidestroy 或绝对路径；默认 rulesets/v0.1_antidestroy，也可用 PROMPTGATE_RULESET）")
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("merge", help="统计结果与跨遍一致性")
