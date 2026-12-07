@@ -3216,6 +3216,45 @@ def s2_marks(lines):
             any(S2_SUM_RE.search(ln) for ln in lines))
 
 
+def s2_wcoa(ln):
+    """一行若是 `| 序号 | … | 写法/操作 | … |` 表行，→ ("写法"|"操作"|None)。"""
+    if not ln.strip().startswith("|"):
+        return None
+    cells = split_row(ln)
+    if not (cells and re.fullmatch(r"\d+", cells[0])):
+        return None
+    for c in cells[1:]:
+        if c in ("写法", "操作"):
+            return c
+    return None
+
+
+def s2_class_files(label):
+    """独立分类结果文件：`<技能>_01_分类结果*.md`（AI 在单独文件里出的分类表）。
+
+    → (路径, 写法行数, 操作行数)；无文件、或解析不出任何带 写法/操作 的序号行 → None。
+    与 S1 内嵌「## 分类结果」节二选一即代表 S2 完成；口径同 s2_marks：只认
+    「| 序号 | … | 写法/操作 |」这种表行，不照字面数正文里的「写法」二字。
+    """
+    if not os.path.isdir(OUT_DIR):
+        return None
+    pat = re.compile(r"^%s_01_分类结果.*\.md$" % re.escape(label))
+    cands = [os.path.join(OUT_DIR, n) for n in sorted(os.listdir(OUT_DIR)) if pat.match(n)]
+    if not cands:
+        return None
+    best = max(cands, key=os.path.getmtime)
+    n_w = n_o = 0
+    for ln in read_lines(best):
+        cls = s2_wcoa(ln)
+        if cls == "写法":
+            n_w += 1
+        elif cls == "操作":
+            n_o += 1
+    if not (n_w or n_o):
+        return None
+    return best, n_w, n_o
+
+
 def verdict_fill(path):
     """裁决表「判定」列已填行数 / 数据行数（只认含「新条款 id」「判定」的候选对表）。"""
     t = find_table(parse_tables(read_lines(path)), ["新条款 id", "判定"])
@@ -3386,7 +3425,7 @@ def stage_status(label):
             s1["detail"] = "表格行只有 %d 行（< 3）；需重跑 survey" % n
     res.append(s1)
 
-    # ── S2 节分类：S1 里已有 写法／操作 标注（口径见 S2_SECTION_RE 注释）
+    # ── S2 节分类：S1 内嵌「## 分类结果」节，或独立的 `<技能>_01_分类结果*.md`，两者都认
     s2 = {"no": "S2", "name": "节分类", "state": "todo", "file": None, "size": "—",
           "detail": "待 S1（节清单还没有）",
           "action": "待人工/AI：在 out/requests/%s_01_节清单.md 末尾追加「## 分类结果（AI 填）」表，"
@@ -3401,6 +3440,15 @@ def stage_status(label):
                           "；有汇总行" if has_sum else ""))
         else:
             s2["detail"] = "未见 写法/操作 标注（无「## 分类结果」表，分类列空）"
+    # 独立分类文件通路：内嵌节没判到完成时，再看 out/requests/<技能>_01_分类结果*.md
+    if s2["state"] != "done":
+        hit = s2_class_files(label)
+        if hit:
+            p, n_w, n_o = hit
+            s2.update(state="done", file=p,
+                      size="%d B / %d 行" % (os.path.getsize(p), len(read_lines(p))),
+                      detail="独立分类文件：%s（写法 %d／操作 %d）"
+                             % (os.path.basename(p), n_w, n_o))
     res.append(s2)
 
     # ── S3 抽取单
