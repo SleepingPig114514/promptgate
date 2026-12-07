@@ -6,7 +6,8 @@
 
     find_ruleset(name_or_path)  名/相对路径/绝对路径 → 规则集目录绝对路径
     parse_spec(spec)            'A+B' / 'A + B' → 有序目录列表（每集先展开 META.includes）
-    spec_text(spec)             参数/环境变量/默认集 → 一个 spec 串（缺省即 FALLBACK_DEFAULT）
+    spec_text(spec)             参数/环境变量/默认集 → 一个 spec 串（缺省走 META 的 default: true；
+                                 一个 default 都没有才回退 v0.1 并告警）
     set_dirs(spec)              spec 串 → 目录列表（含 env 与默认集解析）
     load(spec, tags=None)       → (items, meta)：按序读 L*/**/*.yaml 的活 items，每条加 _from/_file；
                                   tags 选中 _cond/ 下的条件条时才把它们并进来（默认不加载）
@@ -31,11 +32,14 @@
 内容（除 file/_from 外的字段）完全相同 → 去重、保留先出现的；不同 → 直接报错，
 把 id 与两个集名都列出来。**不做静默覆盖**：判据冲突必须由人裁决，不许加载器替人挑。
 
-只依赖标准库 + PyYAML。本模块不打印、不 exit——调用方决定怎么报错。
+只依赖标准库 + PyYAML。本模块不 exit、不打印错误——调用方决定怎么报错；
+唯一的输出是 spec_text 在「没有任何 default: true」回退 v0.1 时向 stderr 打一行警告。
 """
+import functools
 import glob
 import os
 import re
+import sys
 
 import yaml
 
@@ -283,12 +287,39 @@ def layer_key(text):
 
 
 def spec_text(spec=None):
-    """参数 > 环境变量 PROMPTGATE_RULESET > 默认集 → spec 串（'A+B' 原样保留）。
+    """参数 > 环境变量 PROMPTGATE_RULESET > META 的 default: true → spec 串。
 
-    壳脚本之间靠这一个串传规则集：写进 env 后子进程（judge）解析出同一串目录。
+    参数/环境变量原样返回（`A+B` 不改写，含空格也照抄）。两者都空时调
+    default_set() 取默认集，返回相对工具根的串（如 `rulesets/v0.2_promptwriting`），
+    下游 parse_spec 直接能解析。
+
+    · 多个 default: true → RulesetError 原样上抛（调用方打可用集并 exit 2）；
+    · 一个 default 都没有 → default_set() 回退 v0.1，这里向 stderr 告警一行。
+    环境变量每次现读，不缓存；只缓存 default_set() 的扫描结果。
     """
-    nm = (spec if spec is not None else os.environ.get("PROMPTGATE_RULESET") or "").strip()
-    return nm or FALLBACK_DEFAULT
+    nm = "" if spec is None else str(spec).strip()
+    if nm:
+        return nm
+    env = (os.environ.get("PROMPTGATE_RULESET") or "").strip()
+    if env:
+        return env
+    d = default_set()                 # 多个 default → RulesetError，原样上抛
+    if _default_dirs():
+        return _rel(d)
+    _warn_no_default_once()
+    return FALLBACK_DEFAULT.replace(os.sep, "/")
+
+
+_warned_no_default = False
+
+
+def _warn_no_default_once():
+    """无默认集回退 v0.1 的告警：每个进程一行，别让重复调用刷屏。"""
+    global _warned_no_default
+    if not _warned_no_default:
+        print("[警告] 没有任何规则集标 default: true，已回退 v0.1_antidestroy",
+              file=sys.stderr)
+        _warned_no_default = True
 
 
 def set_dirs(spec=None):
@@ -528,8 +559,13 @@ def _default_dirs():
     return out
 
 
+@functools.lru_cache(maxsize=1)
 def default_set():
-    """默认集目录绝对路径。多个 default: true → RulesetError；一个都没有 → 回退 v0.1。"""
+    """默认集目录绝对路径。多个 default: true → RulesetError；一个都没有 → 回退 v0.1。
+
+    lru_cache 只省 META 的重复扫描：结果是磁盘状态，进程内不变；
+    环境变量不经过这里（见 spec_text，每次现读 PROMPTGATE_RULESET）。
+    """
     got = _default_dirs()
     if len(got) > 1:
         raise RulesetError(
