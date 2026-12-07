@@ -1728,6 +1728,21 @@ def parse_pass_map(s):
     return m
 
 
+def pass_zero(args):
+    """本次调用是否「一遍都不跑」：不发请求、只打印将跑（据此免 run token）。
+
+    run：--pass 0。unit：--pass-map 的值全为 0（单写 "0" 视为全局 0）。
+    不传 / 含正数 → 会发请求，必须带 token。
+    """
+    if getattr(args, "cmd", "") == "run":
+        return int(getattr(args, "pass_no", 1) or 0) <= 0
+    s = (getattr(args, "pass_map", "") or "").strip()
+    if s == "0":
+        return True
+    pm = parse_pass_map(s)
+    return bool(pm) and all(int(v) <= 0 for v in pm.values())
+
+
 def _empty_count(parsed, items):
     """这一遍解析结果里「判定为空」的条数（parse_unit_output 对每条都有键）。"""
     n = 0
@@ -1839,10 +1854,13 @@ def cmd_run_unit(args):
     else:
         targets = [_unit_by_name(_units, args.unit)]
 
-    pmap = parse_pass_map(getattr(args, "pass_map", ""))
+    _pm_raw = (getattr(args, "pass_map", "") or "").strip()
+    pmap = parse_pass_map(_pm_raw)
 
     def passes_of(d):
         key = (d.get("layer") or "").split()[0] if d.get("layer") else ""
+        if _pm_raw == "0":
+            return 0
         return pmap.get(key, 1)
 
     # 启动即报将跑条数（在取段之前打：稿里没有 detailed_description 也能先看到勾选效果）。
@@ -1855,6 +1873,11 @@ def cmd_run_unit(args):
         n_base += len(active_items(_b if _b else _d, feats)[0])
     print("【将跑】判据 %d 条（always 基线 %d ＋ 条件 %d）｜单元 %d 个"
           % (n_items, n_base, n_items - n_base, len(targets)))
+
+    # 一遍都不跑（run --pass 0 / unit --pass-map 0）：只到这一行，不取段、不发请求。
+    if sum(passes_of(d) for d in targets) <= 0:
+        print("【仅预览】本次 0 遍：不发请求、不落结果（--pass 0 / --pass-map ...:0）")
+        return 0
 
     raw = raw0
     blocks = get_blocks(raw)
@@ -2317,24 +2340,29 @@ def main():
             return 2
         os.environ["PROMPTGATE_RULESET"] = args.ruleset.strip()
 
-    # 旧单规则通道已封：run/merge 直接进 cmd_* 打【拒用】并 exit 2。
-    # 放在 token 闸之前，让拒用信息不被「缺 token」覆盖；token 闸只管 unit。
-    if args.cmd in ("run", "merge"):
+    # 旧单规则通道已封：merge 直接进 cmd_merge 打【拒用】并 exit 2。
+    # 放在 token 闸之前，让拒用信息不被「缺 token」覆盖；token 闸只管 run/unit。
+    if args.cmd == "merge":
         return args.func(args)
 
-    # 铁律：judge 只许被 step_run→pipeline 调用；直连 run/unit（含 --all）一律拒跑
-    if args.cmd in ("run", "unit"):
-        _tok = os.environ.get("PROMPTGATE_RUN_TOKEN", "")
-        _tf = os.path.join(HERE, "_run_token")
-        _ok = False
-        if _tok and os.path.exists(_tf):
-            try:
-                _ok = io.open(_tf, encoding="utf-8").read().strip() == _tok
-            except Exception:
-                _ok = False
-        if not _ok:
-            print("【铁律·拒跑】judge 只能由 step_run→pipeline 调用（缺有效 run token）。直连 `judge unit --all` 一律拒绝。")
-            return 2
+    # 铁律：judge 只许被 step_run→pipeline 调用；直连 run/unit（含 --all）一律拒跑。
+    # 例外 1：旧单规则通道（层名对不上单元，如 acting）由 cmd_run 自己打【拒用】并 exit 2，
+    #         不发请求，不占 token 闸，也不能被「缺 token」抢走拒用信息。
+    # 例外 2：一遍都不跑（run --pass 0 / unit --pass-map 全 0）不发请求、只打印将跑，免 token。
+    if args.cmd == "unit" or (args.cmd == "run"
+                              and _layer_arg_strict(getattr(args, "layer", ""), all_units())):
+        if not pass_zero(args):
+            _tok = os.environ.get("PROMPTGATE_RUN_TOKEN", "")
+            _tf = os.path.join(HERE, "_run_token")
+            _ok = False
+            if _tok and os.path.exists(_tf):
+                try:
+                    _ok = io.open(_tf, encoding="utf-8").read().strip() == _tok
+                except Exception:
+                    _ok = False
+            if not _ok:
+                print("【铁律·拒跑】judge 只能由 step_run→pipeline 调用（缺有效 run token）。直连 `judge unit --all` 一律拒绝。")
+                return 2
 
     return args.func(args)
 
