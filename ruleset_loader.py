@@ -18,9 +18,10 @@
     sub_files(dirs)             sub/*.yaml 标签库 [(集目录, 路径)]
     item_layer_map(dirs)        item id → 层号（L1…L8；小层取 owner）
 
-口径（与改前的 skill_intake.load_ruleset 逐条一致）：
+口径：
   · 只读 L*/ 下的 yaml；`_` 开头的备份目录与 packs/sub 跳过；
-  · 顶格 `retired:` 之后的条目不计数；
+  · 读法与 read_doc 同一套（yaml.safe_load）：活条目 = 顶层 `items`，
+    顶层 `retired` 不计入；文件里没有 `items`（只放 output_format 等）→ 空列表，不是错误；
   · 条目字段只取 id/layer/file + name/ask/source/fail_hint/spec（verify 等其余字段不搬）。
 
 叠加语义：`A+B` 先 A 后 B；includes 先基集后本集（父先子后）。同一 id 再出现时——
@@ -44,11 +45,6 @@ ITEM_KEYS = ("name", "ask", "source", "fail_hint", "spec")
 # 判「同 id 是否同内容」时不参与比较的字段：它们只说明条目从哪来
 NON_CONTENT_KEYS = ("file", "_file", "_from")
 
-_ID_RE = re.compile(r"^- id:\s*\S")
-_KEY_RE = re.compile(r"^  ([a-z_]+):(.*)$")
-_NEXT_KEY_RE = re.compile(r"^  [a-z_]+:")
-# 顶格 key（items:/retired:/output_format:/…）：条目块到此为止，不并进条目字段
-_TOP_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*:")
 
 
 class RulesetError(Exception):
@@ -221,61 +217,35 @@ def parse_spec(spec):
 
 # ---------------------------------------------------------------- 解析 YAML 块
 
-def _unquote(raw):
-    s = raw.strip()
-    if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
-        s = s[1:-1]
-        if s and raw.strip()[0] == "'":
-            s = s.replace("''", "'")
-    return s
-
-
 def _parse_file(path, rs_dir):
-    """一个 L*/*.yaml → 活条目 dict 列表（口径同旧 load_ruleset，逐行读）。"""
-    with open(path, "r", encoding="utf-8", errors="replace") as f:
-        lines = f.read().splitlines()
-    file_layer = ""
-    for ln in lines:
-        if ln.startswith("layer:"):
-            file_layer = ln.split(":", 1)[1].strip()
-            break
-    # 顶格 `retired:` 之后是退役条，不计入活判据
-    cut = len(lines)
-    for i, ln in enumerate(lines):
-        if ln.startswith("retired:"):
-            cut = i
-            break
-    starts = [i for i, ln in enumerate(lines[:cut]) if _ID_RE.match(ln)]
+    """一个 L*/*.yaml → 活条目 dict 列表。
+
+    读法与 read_doc 同一个（yaml.safe_load）：之前手搓逐行的实现会把多行标量与
+    文件原文差尾部空行与缩进（`ask` 结尾多出 `\\n\\n    `），同一文件两套读法、
+    一套对一套错。活条目只取顶层 `items`；顶层 `retired` 不参与；
+    顶层没有 `items`（只放 output_format 等）→ 空列表，不是错误。
+
+    layer 取文件顶层 `layer`；缺失时回退到目录名推导（`L4_storyboard` → `L4`）。
+    """
+    doc = read_doc(path)
+    file_layer = doc.get("layer")
+    if isinstance(file_layer, str) and file_layer.strip():
+        file_layer = file_layer.strip()
+    else:
+        m = re.match(r"\s*([A-Za-z]\d*)", os.path.basename(os.path.dirname(path)))
+        file_layer = m.group(1) if m else ""
     items = []
-    for k, i in enumerate(starts):
-        end = starts[k + 1] if k + 1 < len(starts) else cut
-        # 条目块到下一个 `- id:` 或第一个顶格 key 为止（顶格 key 是整份文件的，
-        # 不是这一条的；旧实现把它并进最后一条的字段，属解析串味）
-        for j in range(i + 1, end):
-            if _TOP_KEY_RE.match(lines[j]):
-                end = j
-                break
-        block = lines[i:end]
-        item = {"id": block[0].split(":", 1)[1].strip(),
+    for it in (doc.get("items") or []):
+        if not isinstance(it, dict) or not it.get("id"):
+            continue
+        item = {"id": str(it["id"]).strip(),
                 "layer": file_layer,
                 "file": _rel(path),
                 "_file": os.path.abspath(path)}
-        j = 1
-        while j < len(block):
-            m = _KEY_RE.match(block[j])
-            if not m:
-                j += 1
+        for key in ITEM_KEYS:
+            if key not in it or it[key] is None:
                 continue
-            key, val = m.group(1), m.group(2)
-            if key in ITEM_KEYS:
-                buf = [val]
-                j += 1
-                while j < len(block) and not _NEXT_KEY_RE.match(block[j]):
-                    buf.append(block[j])
-                    j += 1
-                item[key] = _unquote("\n".join(buf))
-            else:
-                j += 1
+            item[key] = it[key] if isinstance(it[key], str) else str(it[key])
         items.append(item)
     return items
 
