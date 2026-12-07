@@ -58,6 +58,7 @@
     python skill_intake.py apply   out/requests/_apply_样例.yaml --ruleset rulesets/v0.1_antidestroy --dry-run
     python skill_intake.py apply   out/requests/x_02_条款.yaml --tag-plan out/requests/x_t05_结果.md --ruleset rulesets/v0.2_promptwriting
     python skill_intake.py apply   out/requests/x_02_条款.yaml --tag-plan out/requests/x_t05_结果.md --tag-verify out/requests/x_t06_结果.md --ruleset rulesets/v0.2_promptwriting
+    python skill_intake.py t04plan out/requests/x_02_条款.yaml --out out/requests/x_04_复核_需求单
     python skill_intake.py tagplan out/requests/x_02_条款.yaml --out out/requests/x_t05需求单.md
     python skill_intake.py tagplan out/requests/x_02_条款.yaml --tag-plan out/requests/x_t05_结果.md --verify-out out/requests/x_t06需求单.md
     python skill_intake.py ai      out/requests/h3-prompt-writing_02_抽取.md --dry-run
@@ -2699,6 +2700,55 @@ def _load_clauses_for_tagplan(path):
     return [it for it in frag if isinstance(it, dict)], note
 
 
+# ── AI 页脚清洗（t05/t04 内联条款时用）────────────────────────────────────────
+# 实测（2026-12-07 端到端）：t02 条款 yaml 尾部的 AI 自述（`【下一步】…yaml 片段交 apply`）
+# 被原样抄进需求单，模型照着「写一个片段交 apply」而不是判表，形态闸 exit 11 两次。
+# 内联前一律剥掉：`【下一步】` 起整段 ＋ 尾部含「yaml 片段／交 apply」的行 ＋ HTML 注释行。
+AI_FOOTER_START = "【下一步】"
+AI_FOOTER_HINTS = ("yaml 片段", "交 apply")
+HTML_COMMENT_ONE = re.compile(r"^\s*<!--.*?-->\s*$")
+HTML_COMMENT_OPEN = re.compile(r"^\s*<!--")
+
+
+def strip_ai_footer(text):
+    """剥掉 AI 页脚 → (清洗后文本, 剥掉的行数)。
+
+    三条一起做：① 行首 `【下一步】` 起直到末尾整段；② 尾部含「yaml 片段」「交 apply」
+    的行（连带其后的空行）；③ `<!-- … -->` 注释行（含多行注释块）。
+    尾部的纯空行只删不计（不是页脚）。
+    """
+    lines = (text or "").splitlines()
+    kept, removed, cut, in_comment = [], 0, False, False
+    for ln in lines:
+        s = ln.strip()
+        if in_comment:
+            removed += 1
+            if "-->" in s:
+                in_comment = False
+            continue
+        if HTML_COMMENT_ONE.match(ln):
+            removed += 1
+            continue
+        if HTML_COMMENT_OPEN.match(ln):
+            removed += 1
+            if "-->" not in s:
+                in_comment = True
+            continue
+        if cut or s.startswith(AI_FOOTER_START):
+            cut = True
+            removed += 1
+            continue
+        kept.append(ln)
+    while kept and not kept[-1].strip():
+        kept.pop()
+    while kept and any(h in kept[-1] for h in AI_FOOTER_HINTS):
+        removed += 1
+        kept.pop()
+        while kept and not kept[-1].strip():
+            kept.pop()
+    return "\n".join(kept), removed
+
+
 def _looks_like_t05(path):
     """位置参数是不是 t05 产物（含 id/落位 表）——verify 模式用它自动认输入。"""
     if not os.path.isfile(path):
@@ -2812,9 +2862,12 @@ def cmd_tagplan(a):
     if not clauses:
         die_bad_arg("条款 yaml 为空：%s（没有可判的条款）" % rel(a.clause_yaml))
     tag_tbl, tag_rows = _tag_table(rs_dir)
+    clause_text, n_strip = strip_ai_footer(read_text(a.clause_yaml).strip())
+    if n_strip:
+        out("[清洗] 已剥掉 AI 页脚 %d 行" % n_strip)
     text = render("t05_标签判定.md", {
         "条数": str(len(clauses)),
-        "条款yaml": "```yaml\n%s\n```" % read_text(a.clause_yaml).strip(),
+        "条款yaml": "```yaml\n%s\n```" % clause_text,
         "标签表": tag_tbl,
         "来源归属": _source_affinity_text(rs_dir),
     })
@@ -2823,6 +2876,114 @@ def cmd_tagplan(a):
     out("条款：%d 条（%s）" % (len(clauses), rel(os.path.abspath(a.clause_yaml))))
     out("现扫标签：%d 个（%d 个轴）" % (len(tag_rows), len(set(r["axis"] for r in tag_rows))))
     out("已写：%s（%d 字节）" % (rel(os.path.abspath(a.out)), size))
+    return 0
+
+
+# ── t04plan：复核需求单，自动分批 ──────────────────────────────────────────────
+# 实测（2026-12-07）：37 条单份 44k 字符（含 201 条现有判据）→ `ai` 300 s 超时。
+# 分批口径：每份 ≤ T04_BATCH_MAX 条 且 条款块 ≤ T04_CHAR_MAX 字符。字符只算「本批条款」
+# 这一块——现有判据清单（201 条 id/name/ask，约 35k）是每份共用的比对底，不算进本批预算。
+T04_BATCH_MAX = 20
+T04_CHAR_MAX = 35000
+T04_KEYS = ("id", "scope", "name", "layer", "source", "ask", "fail_hint")
+
+
+def _t04_item_text(it):
+    """一条条款 → 需求单里的 yaml 文本（`- ` 开头，多行字段用 `|` 块）。"""
+    parts = []
+    for k in T04_KEYS:
+        v = it.get(k)
+        if v is None or v == "":
+            continue
+        v = str(v).replace("\r", "").rstrip("\n")
+        if "\n" in v or k in ("ask", "fail_hint"):
+            parts.append("%s: |\n    %s" % (k, v.replace("\n", "\n    ")))
+        else:
+            parts.append("%s: %s" % (k, v))
+    return "- " + "\n  ".join(parts)
+
+
+def _t04_batches(items):
+    """按「≤T04_BATCH_MAX 条 且 条款块 ≤T04_CHAR_MAX 字符」贪心切批 → [(块文本, 条数, 字符数)]。
+
+    单条本身就超字符上限时独自成一份（并打印警告），不把一条劈开。
+    """
+    batches, cur, cur_chars = [], [], 0
+    for it in items:
+        blk = _t04_item_text(it)
+        n = len(blk) + 2                       # `\n\n` 分隔
+        if cur and (len(cur) >= T04_BATCH_MAX or cur_chars + n > T04_CHAR_MAX):
+            batches.append(cur)
+            cur, cur_chars = [], 0
+        if not cur and n - 2 > T04_CHAR_MAX:
+            print("【警告】单条 %s 一条就 %d 字符，超过单份上限 %d，仍独自成一份"
+                  % (it.get("id") or "?", n - 2, T04_CHAR_MAX))
+        cur.append(blk)
+        cur_chars += n
+    if cur:
+        batches.append(cur)
+    return [("\n\n".join(b), len(b), sum(len(x) + 2 for x in b) - 2) for b in batches]
+
+
+def _existing_rules_text(rs_dir):
+    """现有判据清单（id/name/ask，主库＋条件全量）→ (文本, 条数)。
+
+    同判法比对要看到全部现有条（含 `_cond/` 条件条），故 tags='all'。
+    """
+    try:
+        live, _meta = load_ruleset_items(rs_dir, tags="all")
+    except Exception as e:
+        die_bad_arg("读现有判据失败（%s）：%s" % (rel(rs_dir), e))
+        return "", 0
+    lines = []
+    for it in live:
+        f = str(it.get("file", "")).replace("\\", "/")
+        loc = "主库" if "/_cond/" not in "/" + f else "条件 " + f.split("/_cond/")[-1]
+        lines.append("- id: `%s`（%s）" % (it["id"], loc))
+        if it.get("name"):
+            lines.append("  - name：%s" % str(it["name"]).strip())
+        if it.get("ask"):
+            lines.append("  - ask：%s" % " ".join(str(it["ask"]).split()))
+    return "\n".join(lines), len(live)
+
+
+def cmd_t04plan(a):
+    """t04 复核需求单（逐条判可判性/防废性/改法可执行/同判法），按条数与字符自动分批。"""
+    rs_dir = _tagplan_ruleset(a)
+    clauses, _note = _load_clauses_for_tagplan(a.clause_yaml)
+    if not clauses:
+        die_bad_arg("条款 yaml 为空：%s（没有可复核的条款）" % rel(a.clause_yaml))
+    if not getattr(a, "out", None):
+        die_bad_arg("t04plan 需要 --out <前缀>（输出 <前缀>_01.md、_02.md…）")
+    existing_text, n_existing = _existing_rules_text(rs_dir)
+    batches = _t04_batches(clauses)
+
+    prefix = a.out[:-3] if a.out.lower().endswith(".md") else a.out
+    written = []
+    for i, (block, n, chars) in enumerate(batches, 1):
+        text = render("t04_条款复核.md", {
+            "条数": str(n),
+            "条款yaml": "```yaml\n%s\n```" % block,
+            "现有条数": str(n_existing),
+            "现有判据": existing_text,
+        })
+        text = text.replace("<逐行列出 id>", "（本轮无 replace 名单）")
+        # 每份开头标注本批口径，模型一眼知道自己在第几批、判多少条
+        text = "（本批 %d 条 / 总 %d 条）\n\n%s" % (n, len(clauses), text)
+        path = "%s_%02d.md" % (prefix, i)
+        write_text(path, text)
+        written.append((path, n, chars, len(text)))
+
+    out("规则集：%s" % rel(rs_dir))
+    out("条款：%d 条（%s）" % (len(clauses), rel(os.path.abspath(a.clause_yaml))))
+    out("现有判据：%d 条（含条件，比对底每份共用，不计入本批字符上限）" % n_existing)
+    out("共 %d 条 → 分 %d 份（每份 %s）"
+        % (len(clauses), len(batches),
+           "、".join("%d 条/%d 字符" % (n, c) for _p, n, c, _s in written)))
+    for path, n, chars, total_chars in written:
+        out("已写：%s（本批 %d 条 · 条款 %d 字符 · 全文 %d 字符，其中现有判据共用 %d）"
+            % (rel(os.path.abspath(path)), n, chars, total_chars,
+               len(existing_text)))
     return 0
 
 
@@ -2856,6 +3017,114 @@ def apply_write_gate(frag, live_ids):
         if ident in live:
             fails.append((ident, "重复", "id 已存在于目标集活条目，拒绝重复写入"))
     return fails
+
+
+# ── META counts 自动刷新 ──────────────────────────────────────────────────────
+# 实测（2026-12-07）：apply 写库成功，META 的 counts 仍是旧值（实算 161/40/201，META 写 129/40）。
+META_PACK_LAYERS = (("A", ("L1", "L2")), ("B", ("L3", "L4", "L5")), ("C", ("L6", "L8")))
+META_COUNTS_ORDER = ("A", "B", "C", "total", "cond", "all_total")
+
+
+def ruleset_counts_now(rs_dir):
+    """现算条数 → {A,B,C,total,cond,all_total}。
+    主库＝`L*/` 活条（按条目自带 layer 归三包），条件＝`_cond/` 全部条目；
+    all_total＝主库＋条件。不读 META、不读 packs——实算是唯一口径。
+    """
+    try:
+        items, _meta = load_ruleset_items(rs_dir, tags=None)
+    except Exception:
+        items = []
+    packs = {"A": 0, "B": 0, "C": 0}
+    for it in items:
+        m = re.match(r"^\s*(L\d)", str(it.get("layer") or ""))
+        L = m.group(1) if m else ""
+        for pk, layers in META_PACK_LAYERS:
+            if L in layers:
+                packs[pk] += 1
+                break
+    live = len(items)
+    cond = len(collect_cond_ids(rs_dir))
+    return {"A": packs["A"], "B": packs["B"], "C": packs["C"],
+            "total": live, "cond": cond, "all_total": live + cond}
+
+
+META_AUTO_NOTE_RE = re.compile(r"（自动刷新：[^）]*）")
+
+
+def refresh_meta_counts(rs_dir, quiet=False):
+    """把现算条数写回 `<集>/META.yaml` 的 counts 块，并在 status: 行注明。
+
+    只动 counts 块里的六个数字与 status: 末尾那一个括注，其他字段与注释原样保留。
+    实算 161/40 时 META 还写着 129/40 —— 上一次 apply 写库成功但 counts 没跟着走。
+    失败只警告、不阻写入（META 是文档，挡写入就更糟）。→ 是否写成功
+    """
+    c = ruleset_counts_now(rs_dir)
+    note = "（自动刷新：主库 %d ＋ 条件 %d = %d）" % (c["total"], c["cond"], c["all_total"])
+    path = os.path.join(rs_dir, "META.yaml")
+    try:
+        if not os.path.isfile(path):
+            print("【警告】META.yaml 不存在，跳过 counts 刷新：%s" % rel(path))
+            return False
+        raw = read_text_raw(path)
+        nl = "\r\n" if "\r\n" in raw else "\n"
+        lines = raw.splitlines()
+        start = None
+        for i, ln in enumerate(lines):
+            if re.match(r"^counts:\s*$", ln):
+                start = i
+                break
+        if start is None:
+            block = ["counts:"] + ["  %s: %d" % (k, c[k]) for k in META_COUNTS_ORDER]
+            at = 0
+            for i, ln in enumerate(lines):
+                if re.match(r"^status:", ln):
+                    at = i + 1
+                    break
+            lines[at:at] = block
+        else:
+            end = start + 1
+            while end < len(lines) and lines[end].startswith((" ", "\t")) and lines[end].strip():
+                end += 1
+            seen, block = set(), []
+            for ln in lines[start + 1:end]:
+                m = re.match(r"^(\s+)([A-Za-z_][\w]*):\s*(\S*)\s*$", ln)
+                if m and m.group(2) in c:
+                    seen.add(m.group(2))
+                    block.append("%s%s: %d" % (m.group(1), m.group(2), c[m.group(2)]))
+                else:
+                    block.append(ln)          # 注释行 / 非 counts 字段原样留
+            for k in META_COUNTS_ORDER:
+                if k not in seen:
+                    block.append("  %s: %d" % (k, c[k]))
+            lines[start + 1:end] = block
+        # status: 行末尾注明（已是块标量 `|` / `>` 时另起一行，不破坏 yaml）
+        si = None
+        for i, ln in enumerate(lines):
+            if re.match(r"^status:", ln):
+                si = i
+                break
+        if si is not None and not re.match(r"^status:\s*[|>]", lines[si]):
+            ln = META_AUTO_NOTE_RE.sub("", lines[si]).rstrip()
+            lines[si] = ln + note
+        else:
+            at = len(lines)
+            for i, ln in enumerate(lines):
+                if re.match(r"^counts:\s*$", ln):
+                    at = i + 1
+                    while at < len(lines) and lines[at].startswith((" ", "\t")) and lines[at].strip():
+                        at += 1
+                    break
+            lines.insert(at, "counts_note: %s" % note)
+        text = nl.join(lines) + (nl if raw.endswith(("\n", "\r")) else "")
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+    except Exception as e:
+        print("【警告】META counts 刷新失败（不影响写入）：%s" % e)
+        return False
+    if not quiet:
+        print("META counts 已刷新：主库 %d ＋ 条件 %d = %d（%s）"
+              % (c["total"], c["cond"], c["all_total"], rel(path)))
+    return True
 
 
 def cmd_apply(a):
@@ -3126,7 +3395,10 @@ def cmd_apply(a):
         print("共新建 %d 个（请复核）" % len(new_tags))
 
     if a.dry_run:
+        _c = ruleset_counts_now(rs_dir)
         print("\n[干跑] 未修改任何文件；确认无误后去掉 --dry-run 落盘。")
+        print("[干跑] 落盘后 META counts 将刷新为：主库 %d ＋ 条件 %d = %d"
+              % (_c["total"], _c["cond"], _c["all_total"]))
         return 0
 
     # 实写：备份 → 插入 → build_packs → selfcheck；任一失败回滚（新建文件在回滚时删除）
@@ -3185,6 +3457,8 @@ def cmd_apply(a):
         return rollback("selfcheck 未通过", 10)
 
     per_layer = {lk: len(v) for lk, v in groups.items()}
+    # META counts：写库成功后按实况刷新（失败只警告，不把已落盘的写入回滚掉）
+    refresh_meta_counts(rs_dir)
     per_tag = {"%s/%s" % k: len(v) for k, v in tag_groups.items()}
     print("\n== 完成 ==")
     msg = " / ".join("%s %d 条" % (k, per_layer[k])
@@ -4605,6 +4879,25 @@ def main():
                         "当作「本次待写入」，其余算「历史欠账、不阻写入」；本次段有不过 exit 7，"
                         "仅历史段有不过 exit 0。不给则保持旧口径（有不过即 7）")
     p.set_defaults(fn=cmd_lint)
+
+    p = sub.add_parser(
+        "t04plan",
+        help="生成 t04 复核需求单（逐条判可判性/防废性/改法可执行/同判法），按条数与字符自动分批",
+        description="t04plan —— 读 prompts/intake/t04_条款复核.md 模板，产复核需求单。\n"
+                    "  · 自动分批：每份 ≤ 20 条 且 条款块 ≤ 35000 字符；超了切多份，\n"
+                    "    文件名 <前缀>_01.md、_02.md…；每份开头标「（本批 N 条 / 总 M 条）」。\n"
+                    "  · 现有判据清单（主库＋条件，id/name/ask）每份共用，不计入本批字符上限。\n"
+                    "  · 条款为空 → exit 2。",
+        epilog="例：python skill_intake.py t04plan out/requests/x_02_条款.yaml "
+               "--out out/requests/x_04_复核_需求单\n"
+               "     → x_04_复核_需求单_01.md、x_04_复核_需求单_02.md…",
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("clause_yaml", help="条款 yaml（t02 产物）")
+    p.add_argument("--out", default=None, metavar="前缀",
+                   help="输出前缀（出 <前缀>_01.md、_02.md…；以 .md 结尾时自动去掉后缀）")
+    p.add_argument("--ruleset", default=None, metavar="名或路径",
+                   help="取现有判据（同判法比对底）的规则集（缺省=默认集）")
+    p.set_defaults(fn=cmd_t04plan)
 
     p = sub.add_parser(
         "tagplan",
