@@ -5,9 +5,13 @@
     survey   按 `## ` / `### ` 切节，给每节标操作信号词与规约词计数，产「节清单＋节正文内联＋需求单」
              （正文直接给足，模型不必再去读文件；单节 >3000 字截断，总量 >300 KB 按节序截断）
     extract  把选中节的完整原文（带真实行号）抄进抽取需求单
-    dups     全层字段法打分（层不作为去重单元），每条新条款取 top-N 候选，写成待裁决表
+    dups     字段法打分产候选对（层不作为去重单元），每条新条款取 top-N，写成待裁决表。
+             --tag-plan <t05产物> 时**先分套再查重**：always 只比主库 L*/、同 轴/值 只比
+             `_cond/<轴>/<值>.yaml` 组内条、新标签跳过；缺省/--all-pairs 保持全库比对。
+             每对候选标 `同套/跨套`，跨套不比（省 token、防跨套误删）。
     rate     解析裁决表，算同判法率、查异常（四档：同判法／包含／重叠但独立／不同判法；
-             同一旧条被 ≥3 条新条判「包含」且未完成接手也计异常）
+             同一旧条被 ≥3 条新条判「包含」且未完成接手也计异常）。分母只算同组对；
+             跨套对单列计数（`跨套对 N（不计入率）`），不计入率。
     replace  按「判定=包含 且方向=旧⊃新」把被含旧条退役：拆旧条 ask 逐项找接手新条，
              有一项无人接手就阻塞、不退役；全部接手才把旧条整段移入 retired: 块
              （加 reason／replaced_by）；--dry-run 只打印补丁与阻塞清单；实写备份+失败回滚
@@ -45,6 +49,7 @@
     python skill_intake.py survey  skills/h3-prompt-writing          # 也可裸名：survey h3-prompt-writing
     python skill_intake.py extract skills/h3-prompt-writing [--sections 1,3,5]
     python skill_intake.py dups    docs/条款清单_h3-prompt-writing.md [--ruleset rulesets/v0.1_antidestroy]
+    python skill_intake.py dups    out/requests/x_02_条款.yaml --tag-plan out/requests/x_t05_结果.md --ruleset rulesets/v0.2_promptwriting
     python skill_intake.py rate    out/requests/_03_裁决.md [--total 87]
     python skill_intake.py replace out/requests/_03_裁决结果.md --ruleset rulesets/v0.1_antidestroy --dry-run
     python skill_intake.py lint    --list docs/条款清单_h3-prompt-writing.md [--skill-dir skills/h3-prompt-writing]
@@ -94,6 +99,7 @@ from ruleset_loader import (  # noqa: E402 —— 必须在 ROOT 定义之后
     RulesetError,
     RulesetNotFound,
     cond_files as ruleset_cond_files,
+    cond_units as ruleset_cond_units,
     default_set as ruleset_default_set,
     list_sets as ruleset_list_sets,
     load as load_ruleset_items,
@@ -881,6 +887,80 @@ def render_t03(vars_):
     return render("t03_同判法裁决.md", vars_)
 
 
+def _cond_id_tag_map(rs_dir):
+    """旧条 id → `轴/值`（只扫 `_cond/**` 条件条）。分组标注「同套/跨套」用。"""
+    m = {}
+    for p in ruleset_cond_files(rs_dir):
+        doc = ruleset_read_doc(p)
+        if not doc:
+            continue
+        axis = str(doc.get("axis") or "").strip()
+        unit = str(doc.get("unit") or os.path.splitext(os.path.basename(p))[0]).strip()
+        tag = "%s/%s" % (axis, unit) if axis else ""
+        for it in (doc.get("items") or []):
+            if isinstance(it, dict) and it.get("id"):
+                m[str(it["id"]).strip()] = tag
+    return m
+
+
+def _load_cond_items(rs_dir, axis, value):
+    """读 `_cond/<轴>/<值>.yaml` 的活条目；文件不存在 / 0 条 → []（新标签，跳过）。"""
+    path = os.path.join(rs_dir, "_cond", axis, value + ".yaml")
+    if not os.path.isfile(path):
+        return []
+    try:
+        units = ruleset_cond_units(rs_dir, [value])
+    except RulesetError:
+        return []
+    for u in units:
+        if u.get("unit") == value and u.get("axis") == axis:
+            return u.get("items") or []
+    return []
+
+
+def _score_new(n, refs, top_n):
+    """一条新条款对一组现有判据打分取 top-N（含兜底）。
+
+    打分口径（2026-12-07）：单向覆盖度（新条 bigram 落进旧条 name+ask 的比例）× 0.6
+    ＋ 中文 bigram Jaccard × 0.25 ＋ id 词根 Jaccard × 0.15。覆盖度那一项给
+    「新条短句 vs 旧条长段」用——只用 Jaccard 会把真对子稀释掉。
+    """
+    nb = bigrams(n["brief"])
+    nid = id_roots(n["id"])
+    scored = []
+    for r in refs:
+        if r["id"] == n["id"]:
+            continue
+        ob = bigrams((r.get("name", "") + " " + r.get("ask", "")))
+        s_cov = (len(nb & ob) / float(len(nb))) if nb else 0.0
+        s_cjk = jaccard(nb, ob)
+        s_id = jaccard(nid, id_roots(r["id"]))
+        score = 0.6 * s_cov + 0.25 * s_cjk + 0.15 * s_id
+        if score <= 0:
+            continue
+        scored.append({"score": score, "s_cov": s_cov, "s_cjk": s_cjk, "s_id": s_id,
+                       "ratio": 0.0, "n": n, "r": r, "fallback": False})
+    scored.sort(key=lambda x: (-x["score"], x["r"]["id"]))
+    if top_n > 0:
+        scored = scored[:top_n]
+    if not scored:
+        # 兜底：字段分全 0 也保一条最近候选（字符级相似度），保证每条新条款都有候选。
+        # 标「兜底」而不是「无候选」——这类对是低信号，仍需读 ask 裁定，不能当「没重复」。
+        cand = []
+        for r in refs:
+            if r["id"] == n["id"]:
+                continue
+            ratio = difflib.SequenceMatcher(
+                None, n["brief"], (r.get("name", "") + " " + r.get("ask", ""))).ratio()
+            cand.append((ratio, r))
+        cand.sort(key=lambda x: (-x[0], x[1]["id"]))
+        keep = cand[:max(1, top_n)] if top_n > 0 else cand[:1]
+        for ratio, r in keep:
+            scored.append({"score": 0.0, "s_cov": 0.0, "s_cjk": 0.0, "s_id": 0.0,
+                           "ratio": ratio, "n": n, "r": r, "fallback": True})
+    return scored
+
+
 def cmd_dups(a):
     cl_path = a.clause_list
     if not os.path.isfile(cl_path):
@@ -940,56 +1020,93 @@ def cmd_dups(a):
         by_layer.setdefault(n["layer"], []).append(n)
 
     top_n = max(0, int(getattr(a, "top", 5)))
-    total_possible = len(news) * len(rules)
 
-    # 全层比对（2026-12-07）：层不作为去重单元，候选不再按层过滤。
-    # 旧实现在同层内取 top-5，实测漏掉 style_five_layers（L6）× 4 条 L5 条款的跨层同判法，
-    # 另有 18/38 条新条款零候选——零候选会被误读成「没有重复」。
-    #
-    # 打分口径（2026-12-07 改）：Jaccard 单独用对长短不对称的稿子失效——新条款是短句、
-    # 旧判据 ask 是长段，交集被并集稀释（实测 style_five_layers 与 4 条 L5 条款只有 0.02–0.04，
-    # 反被「id 词根同是 vis_」的无关条挤掉）。加一项**单向覆盖度** |新∩旧| / |新|：
-    # 「旧条里能不能找到新条说的内容」，短句对长段不吃亏。id 词根只留 0.15 作同族提示。
+    # 先分套再查重（默认）：--tag-plan 给 t05 落位 → 按套分组比对；
+    # 缺省或 --all-pairs 时保持全库比对（向后兼容）。
+    #   always 组 → 只与主库 L*/（rules）比；
+    #   同 轴/值 组 → 只与 `_cond/<轴>/<值>.yaml` 现有条比；
+    #   新标签（文件不存在或 0 条）→ 不产生候选对，直接跳过。
+    tag_plan = None
+    grouped = bool(getattr(a, "tag_plan", None)) and not getattr(a, "all_pairs", False)
+    k_grp = x_grp = y_grp = 0
+    skipped = []
+    if grouped:
+        tag_plan = load_tag_plan(a.tag_plan)
+
+    main_ids = {r["id"] for r in rules}
+    cond_tag_map = _cond_id_tag_map(rs_dir) if tag_plan is not None else {}
+
+    def _plan_tag(ident):
+        if tag_plan is None:
+            return ""
+        return (tag_plan.get(ident) or {}).get("tag", "")
+
+    def _pair_group(n, r):
+        """候选对的分组标注：同套／跨套／—（未分组）。"""
+        if tag_plan is None:
+            return "—"
+        nt = _plan_tag(n["id"])
+        if r["id"] in main_ids:
+            ot = ""
+        else:
+            ot = cond_tag_map.get(r["id"])
+            if ot is None:
+                return "—"
+        return "同套" if nt == ot else "跨套"
+
+    if grouped:
+        missing = [n["id"] for n in news if n["id"] not in tag_plan]
+        if missing:
+            out("【警告】t05 产物缺 %d 条落位，按 always 处理：%s"
+                % (len(missing), "、".join(missing[:10])))
+        always_news = [n for n in news if not _plan_tag(n["id"])]
+        tag_buckets, tag_order = {}, []
+        for n in news:
+            t = _plan_tag(n["id"])
+            if not t:
+                continue
+            if t not in tag_buckets:
+                tag_order.append(t)
+                tag_buckets[t] = []
+            tag_buckets[t].append(n)
+        groups, skipped = [], []
+        for t in tag_order:
+            axis, value = [p.strip() for p in t.split("/", 1)] if "/" in t else ("", "")
+            refs = _load_cond_items(rs_dir, axis, value) if (axis and value) else []
+            if not refs:
+                skipped.append(t)                 # 新标签：不产生候选对
+                continue
+            groups.append({"kind": "cond", "label": t,
+                           "news": tag_buckets[t], "refs": refs})
+        if always_news:
+            groups.insert(0, {"kind": "always", "label": "always",
+                              "news": always_news, "refs": rules})
+        k_grp = len([g for g in groups if g["kind"] == "cond"])
+        x_grp = sum(len(g["news"]) for g in groups if g["kind"] == "cond")
+        y_grp = sum(len(g["refs"]) for g in groups if g["kind"] == "cond")
+        out("分组模式：always %d 条 vs 主库 %d 条；%d 个标签组共 %d 条 vs 组内 %d 条；"
+            "新标签 %d 个跳过（0 候选）"
+            % (len(always_news), len(rules), k_grp, x_grp, y_grp, len(skipped)))
+        if skipped:
+            out("  跳过（文件不存在或 0 条）：%s" % "、".join(skipped))
+    else:
+        groups = [{"kind": "all", "label": "全库", "news": news, "refs": rules}]
+
+    total_possible = sum(len(g["news"]) * len(g["refs"]) for g in groups)
+    n_compared = sum(len(g["news"]) for g in groups)
+
     scored_by_new = []
-    for n in news:
-        nb = bigrams(n["brief"])
-        nid = id_roots(n["id"])
-        scored = []
-        for r in rules:
-            if r["id"] == n["id"]:
-                continue
-            ob = bigrams((r.get("name", "") + " " + r.get("ask", "")))
-            s_cov = (len(nb & ob) / float(len(nb))) if nb else 0.0
-            s_cjk = jaccard(nb, ob)
-            s_id = jaccard(nid, id_roots(r["id"]))
-            score = 0.6 * s_cov + 0.25 * s_cjk + 0.15 * s_id
-            if score <= 0:
-                continue
-            scored.append({"score": score, "s_cov": s_cov, "s_cjk": s_cjk, "s_id": s_id,
-                           "ratio": 0.0, "n": n, "r": r, "fallback": False})
-        scored.sort(key=lambda x: (-x["score"], x["r"]["id"]))
-        if top_n > 0:
-            scored = scored[:top_n]
-        if not scored:
-            # 兜底：字段分全 0 也保一条最近候选（字符级相似度），保证每条新条款都有候选。
-            # 标「兜底」而不是「无候选」——这类对是低信号，仍需读 ask 裁定，不能当「没重复」。
-            cand = []
-            for r in rules:
-                if r["id"] == n["id"]:
-                    continue
-                ratio = difflib.SequenceMatcher(
-                    None, n["brief"], (r.get("name", "") + " " + r.get("ask", ""))).ratio()
-                cand.append((ratio, r))
-            cand.sort(key=lambda x: (-x[0], x[1]["id"]))
-            keep = cand[:max(1, top_n)] if top_n > 0 else cand[:1]
-            for ratio, r in keep:
-                scored.append({"score": 0.0, "s_cov": 0.0, "s_cjk": 0.0, "s_id": 0.0,
-                               "ratio": ratio, "n": n, "r": r, "fallback": True})
-        scored_by_new.append((n, scored))
+    for g in groups:
+        for n in g["news"]:
+            scored = _score_new(n, g["refs"], top_n)
+            for p in scored:
+                p["group"] = _pair_group(p["n"], p["r"])
+            scored_by_new.append((n, scored))
 
     pairs = [p for _n, lst in scored_by_new for p in lst]
     covered = sum(1 for _n, lst in scored_by_new if lst)
     cross_pairs = [p for p in pairs if cross_layer(p["n"]["layer"], p["r"]["layer"])]
+    cross_pairs_group = [p for p in pairs if p["group"] == "跨套"]
 
     label = label_from_md(cl_path)
     if not label:
@@ -1016,7 +1133,12 @@ def cmd_dups(a):
         body.append(head)
         body.append("")
         body.append("**覆盖 %d/%d 条新条款（%d/%d 对候选）**" % (
-            covered, len(news), len(pairs), total_possible))
+            covered, n_compared, len(pairs), total_possible))
+        if grouped:
+            body.append("**先分套再查重**：always %d 条 → 主库 %d 条；%d 个标签组 %d 条 → 组内 %d 条；"
+                        "新标签 %d 个跳过（0 候选）。跨套不比，同套才判同判法/包含。"
+                        % (sum(len(g["news"]) for g in groups if g["kind"] == "always"),
+                           len(rules), k_grp, x_grp, y_grp, len(skipped)))
         if len(batches) > 1:
             body.append("（本份第 %d/%d 批，%d 对；每份上限 %d 对）"
                         % (bi, len(batches), len(batch), BATCH_MAX))
@@ -1026,31 +1148,39 @@ def cmd_dups(a):
         body.append("> 候选由字段法生成：**单向覆盖度**（新条 bigram 落进旧条 name+ask 的比例）× 0.6 ＋ "
                     "中文字符 bigram Jaccard × 0.25 ＋ id 词根 Jaccard × 0.15。")
         body.append("> 覆盖度那一项是给「新条短句 vs 旧条长段」用的：只用 Jaccard 会把真对子稀释掉。")
-        body.append("> **全层比对**——层不作为去重单元：每条新条款对全部现有判据打分，"
-                    "各取 top-%s%s。" % (top_n or "全量", "" if top_n else "（`--top 0`）"))
-        body.append("> `跨层` 列：同层写 `—`，跨层写 `旧 Lx / 新 Ly`；跨层命中一律当异常处理，"
-                    "并同时提示「归层可能不一致」（同一内容被分到两层）。")
+        if grouped:
+            body.append("> **分组比对**（先分套再查重）：always 只比主库 `L*/`；`轴/值` 只比 "
+                        "`_cond/<轴>/<值>.yaml` 组内条；跨套不比、新标签跳过。各取 top-%s%s。"
+                        % (top_n or "全量", "" if top_n else "（`--top 0`）"))
+        else:
+            body.append("> **全层比对**——层不作为去重单元：每条新条款对全部现有判据打分，"
+                        "各取 top-%s%s。" % (top_n or "全量", "" if top_n else "（`--top 0`）"))
+        body.append("> `同套/跨套` 列：`同套`／`跨套`／`—`（全库模式未分组）。`疑似专属` 只对 always 组的新条填"
+                    "（留空=确实泛用，`轴/值`=其实专属某套，须在理由写依据）。`跨层` 命中（见字段分明细）"
+                    "一律当异常处理，并同时提示「归层可能不一致」。")
         body.append("> 分数只用来决定先读哪一对，不作判定依据。")
         body.append("")
         body.append("| 项 | 值 |")
         body.append("|---|---|")
         body.append("| 新条款清单 | `%s` |" % rel(os.path.abspath(cl_path)))
-        body.append("| 新条款 | %d 条（全层比对，不再限同层） |" % len(news))
+        body.append("| 新条款 | %d 条（%s） |" % (
+            len(news), "先分套再查重" if grouped else "全层比对，不再限同层"))
         body.append("| 现有判据 | %d 条（`%s`） |" % (len(rules), rel(rs_dir)))
         body.append("| 候选对 | %d 对（每条新条款 top-%s） |"
                     % (len(pairs), top_n or "全量"))
         body.append("| 跨层对 | %d 对 |" % len(cross_pairs))
+        body.append("| 跨套对 | %d 对（%s） |" % (
+            len(cross_pairs_group), "分组模式恒 0：跨套不比" if grouped else "全库模式未分组"))
         body.append("| 字段分为 0 的兜底对 | %d 对（本批 %d 对） |" % (
             sum(1 for p in pairs if p["fallback"]), fallback_n))
         body.append("")
         body.append("## 候选对（待裁决）")
         body.append("")
-        body.append("| # | 新条款 id | 旧判据 id | 跨层 | 判定 | 理由 | 处置 |")
+        body.append("| # | 新条 id | 旧条 id | 同套/跨套 | 判定 | 疑似专属 | 理由 |")
         body.append("|---|---|---|---|---|---|---|")
         for i, p in enumerate(batch, 1):
             body.append("| %d | %s | %s | %s |  |  |  |" % (
-                i, p["n"]["id"], p["r"]["id"],
-                cross_cell(p["n"]["layer"], p["r"]["layer"])))
+                i, p["n"]["id"], p["r"]["id"], p["group"]))
         body.append("")
         if batch_cross:
             body.append("## 跨层候选（%d 对，一律当异常处理）" % len(batch_cross))
@@ -1067,13 +1197,13 @@ def cmd_dups(a):
             body.append("")
         body.append("## 字段分明细（仅供排序，不作为结论）")
         body.append("")
-        body.append("| # | 新条款 id | 旧判据 id | 跨层 | 兜底 | 字段分 | 覆盖 | bigram | id 词根 | "
+        body.append("| # | 新条 id | 旧条 id | 同套/跨套 | 跨层 | 兜底 | 字段分 | 覆盖 | bigram | id 词根 | "
                     "新条判据（截断） | 旧条 name |")
-        body.append("|---|---|---|---|---|---|---|---|---|---|---|")
+        body.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
         for i, p in enumerate(batch, 1):
             n, r = p["n"], p["r"]
-            body.append("| %d | %s | %s | %s | %s | %s | %.3f | %.3f | %.3f | %s | %s |" % (
-                i, n["id"], r["id"],
+            body.append("| %d | %s | %s | %s | %s | %s | %s | %.3f | %.3f | %.3f | %s | %s |" % (
+                i, n["id"], r["id"], p["group"],
                 cross_cell(n["layer"], r["layer"]),
                 ("兜底 %.3f" % p["ratio"]) if p["fallback"] else "—",
                 "0.000" if p["fallback"] else "%.3f" % p["score"],
@@ -1085,25 +1215,27 @@ def cmd_dups(a):
         # 模型就会去 terminal 读文件（实测形态闸命中「<｜｜DSML｜｜ invoke name="terminal"」）。
         # 这里把本批涉及的新条款/旧判据正文全部内联进 {{候选表}}，让需求单自足。
         new_meta = {n["id"]: n for n in news}
-        old_meta = {r["id"]: r for r in rules}
+        old_meta = {r["id"]: r for g in groups for r in g["refs"]}
         seen_new, seen_old = [], []
         for p in batch:
             if p["n"]["id"] not in seen_new:
                 seen_new.append(p["n"]["id"])
             if p["r"]["id"] not in seen_old:
                 seen_old.append(p["r"]["id"])
-        new_lines = ["- `%s`｜%s" % (i, new_meta[i]["brief"].replace("\n", " ").strip())
+        new_lines = ["- `%s`｜%s（落位：%s）" % (
+            i, new_meta[i]["brief"].replace("\n", " ").strip(),
+            ((_plan_tag(i) or "always") if tag_plan is not None else "未分组"))
                      for i in seen_new]
         old_lines = ["- `%s`｜%s｜%s" % (i,
                                         (old_meta[i].get("name") or "").replace("\n", " ").strip(),
                                         (old_meta[i].get("ask") or "").replace("\n", " ").strip())
                      for i in seen_old]
-        cand = ("| # | 新条款 id | 旧判据 id | 跨层 |\n|---|---|---|---|\n" +
-                "\n".join("| %d | %s | %s | %s |" % (
-                    i, p["n"]["id"], p["r"]["id"],
-                    cross_cell(p["n"]["layer"], p["r"]["layer"]))
+        cand = ("| # | 新条 id | 旧条 id | 同套/跨套 | 判定 | 疑似专属 | 理由 |\n"
+                "|---|---|---|---|---|---|---|\n" +
+                "\n".join("| %d | %s | %s | %s |  |  |  |" % (
+                    i, p["n"]["id"], p["r"]["id"], p["group"])
                     for i, p in enumerate(batch, 1)) +
-                "\n\n**新条款判据正文（id｜判据）**\n" + "\n".join(new_lines) +
+                "\n\n**新条款判据正文（id｜判据｜落位）**\n" + "\n".join(new_lines) +
                 "\n\n**旧判据正文（id｜name｜ask）**\n" + "\n".join(old_lines))
         body.append("## 需求单（t03 · 同判法裁决）")
         body.append("")
@@ -1119,14 +1251,24 @@ def cmd_dups(a):
         written.append((out_path, size, len(batch)))
 
     out("新条款：%d 条；现有判据：%d 条（%s）" % (len(news), len(rules), rel(rs_dir)))
-    out("覆盖 %d/%d 条新条款（%d/%d 对候选）" % (covered, len(news), len(pairs), total_possible))
+    out("覆盖 %d/%d 条新条款（%d/%d 对候选）" % (covered, n_compared, len(pairs), total_possible))
     out("每条新条款保留 top-%s 候选" % (top_n or "全量"))
-    if covered < len(news):
+    if covered < n_compared:
         miss = [n["id"] for n, lst in scored_by_new if not lst]
         out("【警告】仍有无候选的新条款（%d 条）：%s" % (len(miss), "、".join(miss[:10])))
     out("跨层对：%d 对（层不作为去重单元）" % len(cross_pairs))
-    out("同层分布：%s" % "、".join("%s %d 条" % (k or "未标层", len(v))
-                                   for k, v in sorted(by_layer.items())))
+    n0_space = len(news) * len(rules)
+    if grouped:
+        out("跨套对：%d 对（分组模式恒 0：跨套不比）" % len(cross_pairs_group))
+        out("比对空间：%d → %d（批×全库 %d×%d → 批×同组，下降 %.1f%%）"
+            % (n0_space, total_possible, len(news), len(rules),
+               (1 - total_possible / float(n0_space)) * 100 if n0_space else 0.0))
+        out("同层分布：%s" % "、".join("%s %d 条" % (k or "未标层", len(v))
+                                       for k, v in sorted(by_layer.items())))
+    else:
+        out("比对空间：批×全库 %d×%d = %d" % (len(news), len(rules), n0_space))
+        out("同层分布：%s" % "、".join("%s %d 条" % (k or "未标层", len(v))
+                                       for k, v in sorted(by_layer.items())))
     out("候选对：%d 对（仅候选，非结论）；分 %d 份需求单（每份 ≤%d 对）"
         % (len(pairs), len(written), BATCH_MAX))
     for out_path, size, nb in written:
@@ -1145,6 +1287,8 @@ def norm_verdict(v):
         return "未判"
     if s in VERDICT_VALUES:
         return s
+    if s.startswith("跨套"):
+        return "跨套·各自保留"
     if s.startswith("不同") or s.startswith("不"):
         return "不同判法"
     if s.startswith("包含") or s.startswith("含"):
@@ -1181,11 +1325,24 @@ def cmd_rate(a):
     if not os.path.isfile(path):
         die_not_found("裁决表不存在：%s" % path)
     lines = read_lines(path)
-    t = find_table(parse_tables(lines), ["新条款 id", "旧判据 id"])
+    tables = parse_tables(lines)
+    t = find_table(tables, ["新条款 id", "旧判据 id", "判定"]) or find_table(
+        tables, ["新条 id", "旧条 id", "判定"])
     if not t:
-        die_bad_arg("%s 里找不到含「新条款 id」「旧判据 id」的表" % rel(path))
-    cn, co, cv = col(t, "新条款 id"), col(t, "旧判据 id"), col(t, "判定")
+        die_bad_arg("%s 里找不到含「新条款 id/新条 id」「旧判据 id/旧条 id」的表" % rel(path))
+    cn = col(t, "新条款 id")
+    if cn < 0:
+        cn = col(t, "新条 id")
+    co = col(t, "旧判据 id")
+    if co < 0:
+        co = col(t, "旧条 id")
+    cv = col(t, "判定")
     ca = col(t, "处置")
+    cr = col(t, "理由")
+    cg = col(t, "分组")
+    if cg < 0:
+        cg = col(t, "同套/跨套")
+    cse = col(t, "疑似专属")
     if cv < 0:
         die_bad_arg("裁决表缺「判定」列：%s" % rel(path))
 
@@ -1197,26 +1354,51 @@ def cmd_rate(a):
         oid = cells[co].strip()
         if not nid or not oid:
             continue
+        verdict = norm_verdict(cells[cv] if cv < len(cells) else "")
+        group = cells[cg].strip() if 0 <= cg < len(cells) else ""
+        suspected = cells[cse].strip() if 0 <= cse < len(cells) else ""
+        if suspected in ("—", "-", "无", "（空）", "空"):
+            suspected = ""
+        # 跨套：显式「同套/跨套=跨套」或判定写「跨套·各自保留」都算；不计入率。
+        is_cross = ("跨套" in group) or (verdict == "跨套·各自保留")
         rows.append({
             "new": nid,
             "old": oid,
-            "verdict": norm_verdict(cells[cv] if cv < len(cells) else ""),
+            "verdict": verdict,
             "action": norm_action(cells[ca] if 0 <= ca < len(cells) else ""),
+            "group": group,
+            "suspected": suspected,
+            "reason": cells[cr].strip() if 0 <= cr < len(cells) else "",
+            "cross": is_cross,
             "line": lineno,
         })
     if not rows:
         die_bad_arg("裁决表里没有数据行：%s" % rel(path))
 
-    tiers = {v: [r for r in rows if r["verdict"] == v] for v in VERDICT_VALUES}
+    cross_rows = [r for r in rows if r["cross"]]
+    work = [r for r in rows if not r["cross"]]
+
+    if not work:
+        out("裁决表：%s" % rel(path))
+        out("表内对：%d；跨套对 %d（不计入率）" % (len(rows), len(cross_rows)))
+        out("结论：无同组对，同判法率不适用，判 0。")
+        return 0
+
+    tiers = {v: [r for r in work if r["verdict"] == v] for v in VERDICT_VALUES}
     same, contains = tiers["同判法"], tiers["包含"]
     overlap, diff, und = tiers["重叠但独立"], tiers["不同判法"], [
-        r for r in rows if r["verdict"] == "未判"]
+        r for r in work if r["verdict"] == "未判"]
 
-    new_ids = {r["new"] for r in rows}
+    new_ids = {r["new"] for r in work}
     same_ids = {r["new"] for r in same}
-    total = a.total if a.total is not None else len(new_ids)
+    if a.total is not None:
+        # 分母只算同组对：--total 给的是整批新增数，扣掉「只出现在跨套对里」的新条款。
+        only_cross = {r["new"] for r in cross_rows} - new_ids
+        total = a.total - len(only_cross)
+    else:
+        total = len(new_ids)
     if total <= 0:
-        die_bad_arg("--total 必须 ≥1（或表内涉及新条款数为 0）")
+        die_bad_arg("--total 必须 ≥1（或表内涉及同组新条款数为 0）")
     rate = len(same_ids) / float(total)
 
     old_hits = {}
@@ -1233,10 +1415,16 @@ def cmd_rate(a):
                       if len(v) >= 3 and not any(_retire_marked(x["action"]) for x in v)}
 
     out("裁决表：%s" % rel(path))
-    out("表内对：%d（同判法 %d ／ 包含 %d ／ 重叠但独立 %d ／ 不同判法 %d ／ 未判 %d）"
-        % (len(rows), len(same), len(contains), len(overlap), len(diff), len(und)))
+    out("表内对：%d（同判法 %d ／ 包含 %d ／ 重叠但独立 %d ／ 不同判法 %d ／ 未判 %d；均只计同组对）"
+        % (len(work), len(same), len(contains), len(overlap), len(diff), len(und)))
+    out("跨套对 %d（不计入率）" % len(cross_rows))
+    susp = [r for r in rows if r["suspected"]]
+    out("疑似专属（always 组，建议改归）：%d 条" % len(susp))
+    for r in susp:
+        out("  - %s → %s ｜依据：%s"
+            % (r["new"], r["suspected"], (r["reason"] or "（未写依据）").replace("\n", " ").strip()))
     out("涉及新条款：%d 条；新增总数（%s）：%d" % (
-        len(new_ids), "--total" if a.total is not None else "缺省=表内去重数", total))
+        len(new_ids), "--total" if a.total is not None else "缺省=表内同组去重数", total))
     out("同判法率：%d / %d = %.1f%%（门槛 ≤ 15%%）" % (len(same_ids), total, rate * 100))
     if anomalies:
         out("异常：旧判据被 ≥3 条新条款判为同判法 %d 条" % len(anomalies))
@@ -2389,9 +2577,9 @@ def load_tag_plan(path):
     return plan
 
 
-# 新建标签的 tag_reason 门槛：必填、≥10 字、不得只写「都不合适」这类空话。
-# 「单条也可成标签」「不设数量上限」——不再限制同批新建个数。
-TAG_REASON_MIN = 10
+# 新建标签的 tag_reason 门槛：必填、≥8 字、不得只写「都不合适」这类空话。
+# 8 字与示例「这是水墨写意那一套」（9 字）对齐：写清「这是哪一套」即够，不凑字数。
+TAG_REASON_MIN = 8
 TAG_REASON_LAZY = ("都不合适", "都不适合", "不适合", "不合适", "没有合适",
                    "无合适", "都不行", "没有标签", "其他")
 
@@ -3207,11 +3395,19 @@ def cmd_replace(a):
     path = a.table
     if not os.path.isfile(path):
         die_not_found("裁决表不存在：%s" % path)
-    t = find_table(parse_tables(read_lines(path)), ["新条款 id", "旧判据 id"])
+    tables = parse_tables(read_lines(path))
+    t = find_table(tables, ["新条款 id", "旧判据 id", "判定"]) or find_table(
+        tables, ["新条 id", "旧条 id", "判定"])
     if not t:
-        die_bad_arg("%s 里找不到含「新条款 id」「旧判据 id」的表" % rel(path))
+        die_bad_arg("%s 里找不到含「新条款 id/新条 id」「旧判据 id/旧条 id」的表" % rel(path))
     assert t is not None
-    cn, co, cv = col(t, "新条款 id"), col(t, "旧判据 id"), col(t, "判定")
+    cn = col(t, "新条款 id")
+    if cn < 0:
+        cn = col(t, "新条 id")
+    co = col(t, "旧判据 id")
+    if co < 0:
+        co = col(t, "旧条 id")
+    cv = col(t, "判定")
     cr, ca, cd = col(t, "理由"), col(t, "处置"), col(t, "方向")
     if cv < 0:
         die_bad_arg("裁决表缺「判定」列：%s" % rel(path))
@@ -3801,11 +3997,15 @@ def s2_class_files(label):
 
 
 def verdict_fill(path):
-    """裁决表「判定」列已填行数 / 数据行数（只认含「新条款 id」「判定」的候选对表）。"""
-    t = find_table(parse_tables(read_lines(path)), ["新条款 id", "判定"])
+    """裁决表「判定」列已填行数 / 数据行数（只认含「新条款 id/新条 id」「判定」的候选对表）。"""
+    tables = parse_tables(read_lines(path))
+    t = find_table(tables, ["新条款 id", "判定"]) or find_table(tables, ["新条 id", "判定"])
     if not t:
         return 0, 0
-    cn, cv = col(t, "新条款 id"), col(t, "判定")
+    cn = col(t, "新条款 id")
+    if cn < 0:
+        cn = col(t, "新条 id")
+    cv = col(t, "判定")
     if cn < 0 or cv < 0:
         return 0, 0
     filled = total = 0
@@ -4331,6 +4531,11 @@ def main():
                    help="规则集目录（相对 promptgate 根或绝对路径）")
     p.add_argument("--top", type=int, default=5,
                    help="每条新条款保留的候选数（默认 5；0 = 全量候选）。对数 >120 时按批出多份需求单")
+    p.add_argument("--tag-plan", dest="tag_plan", default=None, metavar="t05产物md",
+                   help="t05 标签产物：先分套再查重——always 只比主库 L*/、同 轴/值 只比 "
+                        "`_cond/<轴>/<值>.yaml`、新标签跳过；缺省保持全库比对（向后兼容）")
+    p.add_argument("--all-pairs", dest="all_pairs", action="store_true",
+                   help="强制全库比对（忽略 --tag-plan，保持旧行为）")
     p.set_defaults(fn=cmd_dups)
 
     p = sub.add_parser("rate", help="解析裁决表：同判法率与异常（四档）；0 合格 / 3 超门槛 / 4 异常未处置 / 5 未判完")
