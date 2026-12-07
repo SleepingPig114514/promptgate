@@ -1,0 +1,72 @@
+# L3 配音 · 单元：语气组
+# 依据：acting_craft §二 声音档（句尾走向）
+#        ＋ ksrsdv7（气口／对白三拍／台词归属双绑定·J-Cut）
+#
+# 为什么这 4 项合成一个单元：都在判「这句话说得有没有感情、有没有呼吸、有没有节奏」。
+# 音色是「谁在说」，这一组是「怎么说」。
+
+unit: 语气
+layer: L3 配音
+layer_desc: "客观：台词怎么说的——句尾走向、气口、三拍、跨切延续"
+applies_if: has_dialogue
+
+items:
+
+  - id: voice_sentence_end
+    name: 句尾走向
+    ask: |
+      每一句台词都必须交代句尾往哪走：
+      往下掉（falls at the end）＝陈述、认命、压住情绪
+      往上抬（lifts at the end）＝疑问、不服、挑事
+      平着收（flat at the end）＝冷淡、机械
+      全篇没有一句交代句尾走向，判不通过。逐句检查，指出哪句缺。
+    fail_hint: 未写句尾往哪走——不写就只有音色没有语气，抑扬顿挫出不来
+    verify:
+      require_any:
+        - name: 句尾走向
+          pattern: '(?i)(falls? at the end|lifts? at the end|rises? at the end|drops? at the end|flat at the end|sentence ends? (?:flat|up|down)|trails? off)'
+
+  - id: voice_breath
+    name: 气口
+    ask: |
+      台词之间有没有留气口？检查是否写了：
+      说话前吸一口气／说完后停一拍／两句之间留空。
+      完全没有气口描述，判不通过（台词会连成一片，没有呼吸）。
+      注意：如果正文写了 talks without a break 这类「不停顿」，那是反向的，判不通过。
+    fail_hint: 未写气口——台词会连成一片，没有呼吸
+    verify:
+      require_any:
+        - name: 气口
+          pattern: '(?i)(a beat (?:after|before)|leaves? a breath|breath (?:before|after)|pause (?:after|before)|breath is drawn|draws? a breath|停一拍|气口)'
+
+  - id: voice_three_beats
+    name: 对白三拍
+    ask: |
+      每句关键台词是否有「拍」：
+      开口前（pre-line：吸气／吞咽／抬眼）
+      说话中（during：重音落哪个词、语速变化）
+      说完后（post-line：停住／锁凝／呼气）
+      三拍至少要有两拍；只有台词本体而无前后的，判不通过。
+    fail_hint: 只有台词本体，没有开口前的准备与说完后的停顿
+    verify: null
+
+  - id: voice_jcut
+    name: 跨切声音延续（J-Cut）
+    ask: |
+      画面切了，声音有没有跨切延续？检查：
+      ① 有没有一处声音从前一镜延续到后一镜（画外声先到／画内声拖过去）？
+      ② 台词归属有没有双绑定（这句是谁说的、他当时在画内还是画外）？
+      ③ 段边界与镜切点是不是对齐的（不能声音和画面各切各的）？
+      如果全段没有任何跨切设计，判「不适用」（不是每场都需要）；有但不写清归属的判不通过。
+    fail_hint: 声音与画面各切各的，或台词不知谁说的
+    verify: null
+
+output_format: |
+  逐项输出，每项一行，严格按编号：
+  1. 句尾走向：<通过/不通过/不适用> | 证据：<原文> | 缺失：<一句话>
+  2. 气口：<通过/不通过> | 证据：<原文> | 缺失：<一句话>
+  3. 对白三拍：<通过/不通过> | 证据：<原文> | 缺失：<一句话>
+  4. 跨切声音延续：<通过/不通过/不适用> | 证据：<原文> | 缺失：<一句话>
+
+  判「通过」时：证据 + 一行结论即可。判「不通过」时：详细说缺什么、怎么改。
+  ALL 四项都要输出。

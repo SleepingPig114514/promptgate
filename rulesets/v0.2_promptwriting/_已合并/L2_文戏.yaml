@@ -1,0 +1,214 @@
+# L2 演出 · 单元：文戏
+# 依据：acting_craft（15 症状/身体四参数/Business/Eye Life/距离/Status）
+#        ＋ ksrsdv7（演出时间轴三律/2.5 五层描写法）
+#        ＋ cinema-director/references/20_叙事节奏引擎（情绪四味/反应镜比例）
+#        ＋ scene-tone-calibration（情绪定调/防悲情化）
+#
+# 为什么 9 条合成一个单元：它们都在判「这一段的表演成不成立」，共用同一份正文。
+# 拆开判会互相打架——实测 act_bad_symptoms 判「眼睛没任务不通过」，
+# 而 act_eye_life 判「景别太远不适用」，同一件事两个结论。
+#
+# 打戏另立单元（L2_acting/打戏.yaml），因为文戏要克制、打戏要爆发，规则冲突。
+
+unit: 文戏演出
+layer: L2 演出
+layer_desc: "客观：谁做了什么、怎么反应、身体与眼睛有没有戏"
+applies_if: always
+
+items:
+
+  - id: act_action_quantified
+    name: 动作必须可量化
+    source: ksrsdv7/SKILL.md:157「五层描写法写的是「动作怎么分解」」
+          ＋ ksrsdv7/SKILL.md:199「情绪→物理分解（五层描写法第 1 条）管「这一拍怎么写」」
+          ＋ ksr-director-plus/references/acting_craft.md:18「beats（拍子）：2-4拍变化，每拍必须在行为上可见：停顿/姿态/语速/视线转移——行为上看不到的拍子不存在」
+    ask: |
+      逐个动作检查：是否写清「方向、幅度、落点」三项？
+      方向＝朝哪（palm-up / to frame right / toward the plate）
+      幅度＝多少（30 cm / one full turn / a hand's width）
+      落点＝停在哪（stops at the rim / lands on the table edge）
+      只写「turns palm-up」「taps once」这类没有幅度与落点的，判不通过。
+    fail_hint: 动作只有方向没有幅度与落点——模型只能猜幅度，动作会走形
+    verify:
+      require_all:
+        - name: 方向
+          pattern: '(?i)(palm[- ]up|palm[- ]down|toward|towards|to frame|frame left|frame right|upward|downward|inward|outward|across)'
+        - name: 幅度
+          pattern: '(?i)(\d+(?:\.\d+)?\s*(?:cm|mm|metres?|meters?|inches?|degrees?)|a hand|one full|half a|a finger|an arm)'
+        - name: 落点
+          pattern: '(?i)(stops? at|lands? on|rests? on|settles? on|comes? to rest|ends? at|meets? the)'
+
+  - id: act_no_lip_press
+    name: 禁抿嘴
+    source: ksr-director-plus/references/acting_craft.md:61「动作黑名单（体系焊死）」／:63「抿嘴——任何角色、任何镜、任何层面（演出设计/说话预备拍/台词构造）都不用这个动作。说话前的预备拍用：停拍本身/吸气/视线转移/下巴微动作替代」
+          ＋ ksrsdv7/SKILL.md:258「抿嘴禁律（实测）：亚洲角色禁 AU24/23 及「抿嘴/双唇压成一线/嘴唇抿了一下」类唇挤压描写——模型过度执行成欧美式唇周皱纹」
+    ask: |
+      检查正文有没有写「抿嘴／咬唇／收紧嘴唇／收住笑」这类面部动作。
+      包括但不限于：presses the lips / purses the lips / tightens the lips / bites the lip /
+      clamps the mouth / compresses the mouth / seals the lips / lips close and stay closed /
+      嘴角收紧 / 收住笑 / 屏住表情。
+      这类动作在 AI 生成里是演技破绽（会得到一张僵脸）。命中就引原句。
+    fail_hint: 抿嘴是 AI 演技第一破绽；替代＝停拍／吸气／视线转移／下巴微动作
+    verify:
+      fail_evidence_any: '(?i)(press(?:es|ed|ing)? (?:the )?lips|purs(?:e|es|ed|ing) (?:the )?lips|lip press|tight(?:ens|ened|ening)? (?:the )?lips|bites? (?:the )?lip|clamps? (?:the )?mouth|compress(?:es|ed)? (?:the )?mouth|seals? (?:the )?lips|lips? (?:close|closed|stay closed)|嘴角收紧|收住笑)'
+
+  - id: act_interrupt_break
+    name: 被打断时手里的动作停半空
+    source: ksr-director-plus/references/acting_craft.md:38「Business（手里有活）」
+          ＋ ksr-director-plus/SKILL.md:46「Business（手里有活·被打断的活是最强重音）」
+    ask: |
+      本段有没有「一方说话被另一方打断」？如果有：被打断者的身体动作必须停在半空
+      （hand halts half way / freezes mid-motion），不能「话停了活还继续」。
+      如果只是听着、手里本来没在做事，判「不适用」。
+    fail_hint: 话被打断但手里动作没停——「话不停活不停＝话没进心里」
+    verify: null
+
+  - id: act_reaction_timing
+    name: 反应不早于对方台词后半
+    source: ksr-director-plus/references/acting_craft.md:105「症状表·等cue | 伙伴说话时空白脸 | 反应从对方台词中段开始」
+    ask: |
+      一个角色说完，另一个才反应。检查：听者的反应（抬眼／停手／转头）是否落在
+      说话人的台词后半或说完之后？反应写在对方开口之前，判不通过。
+      镜头只拍听者、说话人在画外时，按画外声音的先后判断。
+    fail_hint: 反应早于台词——观众会觉得对方还没说完他就懂了
+    verify: null
+
+  - id: act_eye_life
+    name: 眼睛要有任务
+    source: ksr-director-plus/references/acting_craft.md:90「四、Eye Life完整律（死眼=AI演技第一破绽）」
+          ＋ ksr-director-plus/references/acting_craft.md:73「eye life：这双眼睛平时在干什么」
+    ask: |
+      画面里能看清眼睛的角色，眼睛是否有明确去处（看对方／看手里的东西／看向画外某物）？
+      只写「看着」「眼神」而不给具体落点，判不通过。
+      景别是 MLS 及以上（人很小）时判「不适用」。
+    fail_hint: 眼睛没有具体任务——观众看到的是死眼
+    verify: null
+
+  - id: act_body_weight
+    name: 身体重心与呼吸
+    source: ksr-director-plus/references/acting_craft.md:29「身体先于心理（四参数——每个角色每场先定）」
+          ＋ ksr-director-plus/references/acting_craft.md:84「主导身体节奏（四参数）」
+    ask: |
+      姿态是否写清重心（压在哪个脚／靠在椅背／身体前倾多少）与呼吸（深吸／屏住／松一口气）？
+      只有「坐着」「站着」这类无重心描述的姿态，判不通过。
+      景别 MCU 及以上才要求；远景观不到重心时判「不适用」。
+    fail_hint: 只有「坐着／站着」，没有重心与呼吸——人物是摆件不是人
+    verify: null
+
+  - id: act_emotion_physical
+    name: 情绪必须物理分解
+    source: ksrsdv7/SKILL.md:199「情绪→物理分解（五层描写法第 1 条）管「这一拍怎么写」」
+          ＋ ksrsdv7/SKILL.md:195「微表演库（13 组情绪→物理·含情绪链三律）见 references/camera_language.md」
+          ＋ ksr-director-plus/references/acting_craft.md:109「症状表·免费情绪 | 无铺垫的泪怒 | 搭梯子：压抑→破，情绪必须有成本」
+    ask: |
+      检查正文有没有直接写情绪词（nervous / awkward / embarrassed / happy / sad /
+      angry / tense / 紧张 / 尴尬 / 高兴 / 生气）。
+      情绪必须落到可拍的物理事实：呼吸、重心、手指、下颌、视线。
+      有情绪词而无对应物理动作的，判不通过，并指出该换成什么物理事实。
+    fail_hint: 直接写情绪词——模型拍不出「尴尬」，只能拍出「低头、手停住」
+    verify: null
+
+  - id: act_listener_reaction
+    name: 倾听者要有反应
+    source: ksr-director-plus/references/ksr_principles.md:117-118「原则 29 反应扩散阶梯：人群按信息含金量分层给反应」
+          ＋ ksr-director-plus/references/acting_craft.md:108「症状表·同步群像 | 全员同时同反应 | 波次错峰变化强度（错峰0.2s+反应扩散阶梯）」
+          ＋ ksrsdv7/references/camera_language.md:88「②一方说话时另一方在听在反应，倾听者的脸不空转」
+    ask: |
+      一段台词进行中，画内的听者是否有可见反应（点头／视线移动／身体微调／呼吸变化）？
+      听者全程只有「坐着／站着」而无任何反应，判不通过。
+      只说「听着」「沉默」不算反应。
+    fail_hint: 听者全程无反应——像背景板，戏只在一个人身上
+    verify: null
+
+  - id: act_expression_transition
+    name: 表情连续过渡
+    source: ksrsdv7/SKILL.md:304「情绪链三律——每拍从前一拍长出来（过渡写进正文）」
+          ＋ ksrsdv7/references/camera_language.md:88「①每拍从前一拍长出来，过渡过程写进正文（「抬着的眉没有落→单侧嘴角才提」），禁跳变」
+          ＋ ksr-director-plus/references/acting_craft.md:110「症状表·情绪重置 | 重事后秒恢复 | 状态有惯性，尾巴带进下一拍（=情绪链三律①）」
+    ask: |
+      表情是否写成连续过渡（从 A 变到 B，中间有过程），而不是直接给结果（她笑了／她皱眉）？
+      是否只钉了 1-2 个关键动作单元（AU）而非冻结成一句静态描述？
+      「她露出微笑」这类从零直接到满的，判不通过。
+    fail_hint: 表情从零直接到满——模型只能给一个定格表情
+    verify: null
+
+  - id: act_emotion_arc
+    name: 情绪节奏与四味
+    source: cinema-director/references/20_叙事节奏引擎_情绪交响与人格魅力.md:25「二、情绪四味交替编排:爽 / 惊 / 情 / 悟」
+          ＋ cinema-director/references/20_叙事节奏引擎_情绪交响与人格魅力.md:27「每个 P 段标注一个进场电荷(+/-)与出场电荷，强制极性翻转；相邻 P 段做正-负-正交替，不允许连续 3 段同极（防递减效应）」
+          ＋ cinema-director/references/20_叙事节奏引擎_情绪交响与人格魅力.md:4「分镜导演按四味(爽/惊/情/悟)交替编排」
+    ask: |
+      这一段有没有情绪起落（不是一条平线）？判断：
+      ① 情绪四味（喜/怒/哀/惧 或对应变体）里这一段主要给的是哪一味？给得出吗？
+      ② 情绪有没有递进或反转（不能从头到尾同一个调）？
+      ③ 该克制的地方有没有过度煽情（防悲情化：人在硬撑时不会哭天抢地）？
+      一条平线、或情绪与情境不符，判不通过。
+    fail_hint: 情绪一条平线，或该克制处煽情过头
+    verify: null
+
+  - id: act_tactic_monotony
+    name: 单调战术（每 2-4 拍换战术）
+    source: ksr-director-plus/references/acting_craft.md:17「tactics（战术动词）：press / charm / shame / plead / provoke / withdraw……一个战术用全场=死演技——每 2-4 拍换一个战术动词，观众看到的是「这个人在想」」
+          ＋ ksr-director-plus/references/acting_craft.md:107「症状表·单调战术 | 全场一个色 | 标拍，每拍换战术动词」
+    ask: |
+      这一段里人物的「战术」变过吗？
+      战术＝他为了达到目的做的事（施压／哄／羞辱／恳求／激怒／退让）
+      判据：整段只用一种手段（从头到尾都在施压，或从头到尾都在恳求）→ 判不通过。
+      要有换：先施压，被顶回来，改成退让——观众才看到「他在想」。
+    fail_hint: 一个战术用到底——人物像在念台词，不像在想办法
+    verify: null
+
+  - id: act_gesture_illustration
+    name: 手势不能只是复制词义
+    source: ksr-director-plus/references/acting_craft.md:108「症状表·手势插图 | 手势复制词义 | 手势先于思想/与词矛盾/或不出现」
+    ask: |
+      检查手势：说「这边」就指这边、说「大」就摊开双手——这是手势在复制词义，判不通过。
+      合格的手势是下面三者之一：
+      ① 手势先于思想（想到之前手已经动了）
+      ② 手势与说出的话矛盾（嘴上说没事，手在收东西）
+      ③ 这一拍根本没有手势
+    fail_hint: 手势跟着台词走——最像「念稿」的一种表演
+    verify: null
+
+  - id: act_threat_telegraph
+    name: 威胁不能预告
+    source: ksr-director-plus/references/acting_craft.md:110「症状表·威胁预告 | 暴力前 menacing 停顿眯眼慢转身 | 威胁是平淡的，暴力无预告」
+    ask: |
+      这一段有暴力或威胁吗？如果有，检查它是不是被「预告」了：
+      即将动手前写「眯起眼」「停顿一下」「慢慢转过身」「沉下脸」——判不通过。
+      正确写法：威胁是平淡的，暴力没有预告（话说完就来了，或者说完就走）。
+    fail_hint: 暴力前给了预告——观众提前知道了，冲击力没了
+    verify: null
+
+  - id: act_dead_pause
+    name: 死停顿
+    source: ksr-director-plus/references/acting_craft.md:111「症状表·死停顿 | 静里没事 | 填评估或活，或剪」
+          ＋ ksr-director-plus/references/acting_craft.md:59「停顿是事件不是洞（里面得有事：评估/决定/拒答）」
+    ask: |
+      这一段有停顿吗？如果有，停顿里有没有事？
+      合格：停顿里在评估（在掂量）／在决定（快要做出来了）／在拒答（话到嘴边咽回去）
+      不合格：写「停了一下」「沉默片刻」，里面什么也没发生——那是空洞，判不通过。
+    fail_hint: 停顿里什么都没发生——那是空白，不是戏
+    verify: null
+
+output_format: |
+  逐项输出，每项一行，严格按编号：
+  1. 动作必须可量化：<通过/不通过/不适用> | 证据：<原文> | 缺失：<一句话>
+  2. 禁抿嘴：<...>
+  3. 被打断时手里的动作停半空：<...>
+  4. 反应不早于对方台词后半：<...>
+  5. 眼睛要有任务：<...>
+  6. 身体重心与呼吸：<...>
+  7. 情绪必须物理分解：<...>
+  8. 倾听者要有反应：<...>
+  9. 表情连续过渡：<...>
+  10. 情绪节奏与四味：<...>
+  11. 单调战术：<通过/不通过/不适用> | 战术清单：<逐拍列他做了什么> | 缺失：<一句话>
+  12. 手势不能只是复制词义：<通过/不通过/不适用> | 证据：<原文> | 缺失：<一句话>
+  13. 威胁不能预告：<通过/不通过/不适用> | 证据：<原文> | 缺失：<一句话>
+  14. 死停顿：<通过/不通过/不适用> | 停顿里在干什么：<评估/决定/拒答/空白> | 缺失：<一句话>
+
+  判「通过」时：证据 + 一行结论即可，不要逐条解释理由。
+  判「不通过」时：详细说缺什么、怎么改。
+  引不出原文的直接写「无证据」并按不通过处理。
+  ALL 十四项都要输出，一项都不能省。

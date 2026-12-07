@@ -1,0 +1,318 @@
+unit: C 语法（写法＋分段）
+layer: C 语法
+layer_desc: 语法（写法＋分段）
+members:
+- L6
+- L8
+applies_if: always
+items:
+- id: cam_motion
+  scope: 写法
+  name: 运镜写没写清
+  source: h3-prompt-guide/SKILL.md:160「§3.5 摄影机运动：类型 + 幅度 + 速度」
+  ask: '本镜的运镜是怎么写的？判断：
+
+    ① 有没有写清运镜方式（推／拉／摇／移／跟／升降／环绕）与方向？
+
+    ② 有没有写清起点与终点（从哪开始、到哪停）？
+
+    ③ 幅度与速度有没有交代（多少度、多快）？
+
+    ④ 是不是只写了一串否定（no pan / no dolly / static）却没写正面运镜？
+
+    只写否定清单、或只写「镜头移动」不写方式的，判不通过。
+
+    固定机位也是有效选择——但必须明写 static / locked off。
+
+    '
+  fail_hint: 只写否定清单或「镜头移动」，缺方式与起终点
+  verify: null
+  spec: 机位构图
+  _layer: L6
+- id: tail_motion
+  scope: 写法
+  name: 结尾仍在进行
+  source: h3-prompt-guide/SKILL.md:147「§3.3 结尾避雷」
+  ask: '看正文最后两三句：这一段结束时，画面里还有没有动作在进行？
+
+    判断标准：最后一句是「人在动／东西在动／镜头在动」，还是「静止＋气氛描写收尾」？
+
+    摆拍式收尾（人不动了、只剩光线与氛围），判不通过——生成模型会给一个定格画面。
+
+    '
+  fail_hint: 摆拍式收尾，模型会给定格
+  verify: null
+  spec: 写法
+  _layer: L6
+- id: tail_density
+  scope: 写法
+  name: 段尾动作密度
+  source: h3-prompt-guide/SKILL.md:153「§3.4 动作密度与分段时长」 ——「段尾低于三成动作句判不通过」这一阈值为【工具·推论】，原文只给了动作密度的概念与分段关系，未给百分比阈值
+  ask: '取正文最后三成的句子，逐句判断：这句在写「动作」还是在写「状态/描写」？
+
+    - 动作＝主体做了某件会改变画面的事（leans back / lowers the head / sets the fork down）
+
+    - 状态＝形容、光线、氛围、心理（light is warm / the room feels quiet）
+
+    算出动作句占比（给出百分比）。占比低于三成说明整段在收尾处静下来了，判不通过。
+
+    注意：文戏的动作常是「放低视线」「松肩」这类小幅动作，也要算动作。
+
+    '
+  fail_hint: 段尾几乎全是描写——模型会给一个静止画面
+  verify: null
+  spec: 写法
+  _layer: L6
+- id: wri_texture_by_light
+  scope: 写法
+  name: 质感来自光比不来自形容词
+  source: h3-prompt-writing/references/cinematic-shot-doctrine.md:25「四、质感来自光比，不来自形容词」 :27「一个强光源胜过打满光；暗部留纹理与色阶，不压成死黑」 :30「「不完美」才是质感：毛孔、布料褶皱、墙面剥落、金属氧化」
+  ask: '检查质感是怎么写的：
+
+    ① 有没有靠形容词堆质感（cinematic / filmic / high quality / detailed / 8K / masterpiece）→ 判不通过
+
+    ② 有没有写出光源数量与方向（一个强光源胜过打满光）？没写光源 → 判不通过
+
+    ③ 暗部有没有写「留纹理与色阶、不压成死黑」？全部压黑 → 判不通过
+
+    ④ 有没有至少一个「不完美」的细节（毛孔/褶皱/剥落/氧化）？
+
+    '
+  fail_hint: 靠形容词要质感——模型只会给塑料感
+  verify: null
+  spec: 光
+  _layer: L6
+- id: style_base
+  scope: 画风
+  applies_if: always
+  name: 画风兜底
+  source: ksrsdv7/SKILL.md:55「① 一句话风格锁定：时代·场景·处境」／:56「② 色调：主色调——具体光色物理（光区/反光/交界线）」／:58「④ 电影质感锁定」／:59「⑤ 物理照明锁定：Practical Light only——光源清单（主光/底光/线光·无额外补光）」／:210「每个可见角色写明主光源方向+照射部位+色温混合+反射光+阴影来源」
+  ask: '检查画风是否写清四项（任何画风都要有）：
+
+    ① 画风定位：点名一类——写实 / 半写实 CG / 三渲二（cel-shaded 或 toon）/ 2D 动画 / 实拍。只说「cinematic」「CG」不算点名。
+
+    ② 主光方向与色温：光从哪来（方位＋高低）、大约多少 K，或写明光源被压成什么状态。
+
+    ③ 主要材质或表面质感：皮肤、布料、金属、冰、水、石、木等至少点到本镜出现的主要几种。
+
+    ④ 统一光向：同一场里的主体与背景共享同一个主光方向，不是各打各的灯。
+
+    缺哪项指出哪项；四项齐就通过。
+
+    '
+  fail_hint: 画风没写清——模型会按自己的默认画风走
+  verify: null
+  spec: 光
+  _layer: L6
+- id: style_five_layers
+  scope: 画风
+  applies_if: toon_style
+  name: 画风五层
+  source: h3-realtime-toon-cgi/references/rendering.md:16「二分与固有色色块」／:18「轮廓与内线」／:19「材质与细节」 ＋ h3-realtime-toon-cgi/SKILL.md:28「固有色与有色暗部」／:29「形体靠明暗分离,线只作结构线」 ＋ h3-realtime-toon-cgi/SKILL.md:14「逐项推导视觉写法：外形结构和曲线
+    → 固有色及明暗分组 → 描边、细节密度和材质高光 → 场景主光、补光、投影和反射」
+  ask: "检查三渲二专属四项是否写清（只在检出三渲二时判）：\n① 风格定位：real-time 3D toon-shaded game render\n   （不是 3D-to-2D，不是纯 2D，不是赛璐璐动画）\n② 明暗分组：成组的亮面与暗面（light and shadow groups / banded shading），不是渐变过渡\n③ 固有色＋有色暗部：暗部保留物体本色偏冷，不是加黑压暗\n\
+    ④ 结构线：交叠处有细结构线（structure line at overlaps）\n逐层判「有／无」，缺哪层指出。并检查方向有没有写反\n（写 3D-to-2D 是错的，应该是 real-time 3D 卡通渲染，不是把三维拍扁成二维）。\n"
+  fail_hint: 五层缺项，或方向写反（3D-to-2D）——会让模型给出普通动漫风
+  verify:
+    require_any:
+    - name: 画风定位
+      pattern: (?i)(cel[- ]shad|toon|real[- ]time 3d|三渲二)
+  spec: 写法
+  _layer: L6
+- id: speed_five
+  scope: 速度五件套
+  name: 速度五件套
+  source: 实测经验（无技能原文对应）——2026-12-04《剑落纸牌》v6/v7 两次复现： ① 写「竖直向下飞」模型必演成头朝下俯冲 → 查出「身体姿态」这一维缺失； ② 写 white light streaks 被演成从身体射出的光柱 → 查出「速度线必须写成 flat matte strokes, unlit and dull」； ③ 飞行木讷＝缺受力描述 → 要写四样可见物：风衣下摆往上翻、头发与衣边朝画框上方飘、一腿屈一腿伸、双臂锁直肩背拱起。
+    技能 h3-prompt-writing/SKILL.md:37 提到「速度五件套（check_prompt_universal.py）」，但该脚本在磁盘上已不存在，无法给出原文行号。 → 本条为【实测·推论】，五要素的拆分方式（速度/方向/轨迹/姿态/落地）是事后归纳，非原文枚举。
+  ask: "本段有高速动作吗？没有判「不适用」。\n有就检查五要素是否写清：\n① 速度（多快，给数字或可比较的说法）\n② 方向（朝哪）\n③ 轨迹（从哪到哪）\n④ 身体姿态（受力之后什么样子：风衣下摆向上翻、头发朝画框上方飘、一腿屈一腿伸、\n   双臂锁直肩背拱起）\n⑤ 落地结果（停在哪、地面或物体怎么了）\n另查两项已知坑：\n· 速度线有没有被写成会发光的东西（white light\
+    \ streaks 会演变成从身体射出的光柱）\n· 飞行姿态有没有被写成头朝下俯冲（写\"竖直向下飞\"会演成头朝下）\n"
+  fail_hint: 高速动作只写「快」——模型会演成慢动作或发愣
+  verify: null
+  spec: 打斗
+  _layer: L6
+- id: wri_user_spec_fidelity
+  scope: 写法
+  name: 沿用用户指定参数
+  source: skills/h3-realtime-toon-cgi/SKILL.md:10「沿用用户指定的角色、比例、服装、场景、镜头、动作、画幅和时长」
+  ask: '提示词是否沿用用户指定的角色、比例、服装、场景、镜头、动作、画幅与时长，没有擅自替换或增删？
+
+    '
+  fail_hint: 把与用户给定不符的画幅与时长改回用户指定值。
+  _layer: L6
+- id: wri_occlusion_infill
+  scope: 写法
+  name: 遮挡处补全与已确认结构一致
+  source: skills/h3-realtime-toon-cgi/SKILL.md:11「遮挡导致信息不足时,保留已确认结构,必要的补全采用与现有设计一致的推断」
+  ask: '参考图中被遮挡的部位，提示词是否保留已确认结构，补全部分与现有设计的装饰和比例一致？
+
+    '
+  fail_hint: 把被遮挡处凭空添加的纹样改成与可见部分同款同密度的推断。
+  _layer: L6
+- id: style_reference_render_only
+  scope: 写法
+  name: 风格参考只取渲染质感
+  source: skills/h3-realtime-toon-cgi/SKILL.md:16「只管渲染质感,不取其中的角色、服装和场景」
+  ask: '风格参考是否只用于渲染质感，没有把其中的角色、服装或场景搬进提示词？
+
+    '
+  fail_hint: 删掉从风格图借来的角色与场景描述，只保留轮廓粗细、阴影软硬与发束光泽的描述。
+  _layer: L6
+- id: wri_positive_anchor_statement
+  scope: 写法
+  name: 数值锚点用肯定句写实
+  source: skills/h3-realtime-toon-cgi/SKILL.md:20「并在全局段用肯定句补写数值锚点的具体表现」
+  ask: 'detailed_description 的全局段是否用肯定句写出数值锚点对应的具体表现，而不是只留数值或写成否定句？
+
+    '
+  fail_hint: 把 not too thick lines 改成 1px structural lines hugging the adjacent shadow color。
+  _layer: L6
+- id: style_real_time_toon_anchor
+  scope: 写法
+  name: 风格句写明实时三维卡通渲染
+  source: skills/h3-realtime-toon-cgi/SKILL.md:22「在 `detailed_description` 开头风格句写明 real-time 3D toon-shaded game render 的定位」
+  ask: 'detailed_description 开头的风格句是否写明 real-time 3D toon-shaded game render 这一渲染定位？
+
+    '
+  fail_hint: 把笼统的 anime style 改成以 real-time 3D toon-shaded game render 开头的风格句。
+  _layer: L6
+- id: seg_cut_offset
+  name: 段边界与镜切点错开（动作顺接）
+  source: h3-prompt-writing/SKILL.md:657「段边界不落在镜头切点上」 ＋ cinema-director/references/25_剪辑衔接与首尾帧圣经.md §3.1「剪切点选在动作中段，不选起点或终点——剪切藏在运动里才隐形」／§3.4「同主体相邻镜机位差≥30°或景别跨一级」
+  ask: "把整条稿拼起来看（段间用【段 N】标记）。\n先按前提判：输入若已按段切好，这里不判「切分方案是否合理」，只判切点处的动作是否接得上。\n① 段与段之间的边界，是不是正好压在一个 [Shot] 切换点（镜切点）上？\n② 段内 [Shot] 的切换点，与段边界（段首、段尾）是否重合？\n③ 跨切点的两镜，是不是同一个动作相位——手在哪、脸朝哪、物在哪，三者对得上？\n   （对不上＝动作断裂，不是动作顺接）\n\
+    ④ 同主体相邻镜，机位差≥30° 或 景别跨一级，二者是否至少占一个？\n任何一处重合或动作相位对不上，判不通过，写清是哪个边界、撞了什么或哪一项对不上。\n只有一段且无段内切点时，判不适用。\n"
+  fail_hint: 段边界压在镜切点上，或跨切点动作相位断裂——接缝会断、动作被切碎
+  verify: null
+  spec: 写法
+  _layer: L8
+- id: seg_assets
+  name: 段资产＝本段实际用到的（不多不少、对应正确）
+  source: h3-prompt-guide/SKILL.md:58「每段全新工作流」／:303「编号局部化：本段只对实际使用的素材重新编号」 ＋ h3-prompt-writing/references/多段-plan-json.md:104（校验口径：镜号/帧数/资产引用）
+  ask: '逐个 <Subject N> 两向核对：
+
+    ① 声明里有、正文没用到 → 多声明（模型会硬塞这个人/物进画面）。
+
+    ② 正文用了、声明里没有 → 漏声明（模型不知道长什么样，会换脸/换场景）。
+
+    再查三样：
+
+    ③ 每张 <Picture N> 是否绑到某个 <Subject N>（没绑＝拿错图）。
+
+    ④ 编号是否从 1 起连续、没有全局编号（<Picture 5>、<Subject 9> 这类）。
+
+    ⑤ 同一主体在不同段的描述是否一字不差（各写各的会漂）。
+
+    逐个列出：声明/正文各用到哪些 <Subject N>、多声明哪些、漏声明哪些。
+
+    场景、道具也算 Subject，一并核对。
+
+    '
+  fail_hint: 声明与正文对不上——多声明硬塞人、漏声明换脸/换场景
+  verify: null
+  spec: 写法
+  _layer: L8
+- id: seg_style
+  name: 风格块每段齐全（自足）
+  source: h3-prompt-writing/SKILL.md:20「风格块（画风/环境/光源方向与色温）每段都写，机械复制」
+  ask: '看每一段 [Shot 1] 之前的部分，三样是否各自写出来：
+
+    ① 画风定位（三渲二 / cel-shaded / 半写实 CG / 写实 / live-action 之类）
+
+    ② 环境（什么地方、什么材质、什么天气或状态）
+
+    ③ 光源方向与色温（光从哪来、什么颜色，或光被压成什么状态）
+
+    三样各自有具体内容才算有；只写「cinematic」不算画风、只写「a room」不算环境。
+
+    缺哪样指出哪样——这一段是全新工作流，模型拿不到上一段的记忆。
+
+    按正文自己声明的画风判，不强加三渲二；正文没写画风才判缺。
+
+    '
+  fail_hint: 这段不自足——模型不知道在哪、光从哪来
+  verify: null
+  spec: 写法
+  _layer: L8
+- id: seg_boundary_carry
+  name: 段首承接写清（四件套＋动作顺接）
+  source: h3-prompt-writing/SKILL.md:22-30「段边界承接四件套」 ＋ cinema-director/references/25_剪辑衔接与首尾帧圣经.md §3.7「承接前镜尾帧：…(continuing from previous last frame)」／§3.7 出入画铁律「右出左入、左出右入」
+  ask: '除第一段外，每段 [Shot 1] 开头是否写全四样（少一样接不上）：
+
+    ① 承接句（承接上一段末尾 / 从继承的末帧原样开始 / Continuing from the previous segment）
+
+    ② 机位数值重写一遍（水平角、俯仰角、高度，原样再写，不许写「同上」）
+
+    ③ 主体当前状态（「已经…」的进行中状态，不是重新起手）
+
+    ④ 与上一段末帧的连续性（持物、破损、光位、未完成的动作要接住）
+
+    再查：跨段出入画方向是否「右出左入、左出右入」（同侧出入＝人物撞墙折返）。
+
+    第一段无上一段，判不适用。
+
+    '
+  fail_hint: 段首没承接或出入画同侧——两段接起来人物/动作会跳
+  verify: null
+  spec: 写法
+  _layer: L8
+- id: seg_global_style_placement
+  scope: 分段
+  name: 全局风格句位置
+  source: skills/h3-realtime-toon-cgi/SKILL.md:10「全局风格写在 `detailed_description` 开头、`[Shot 1]` 前,不要放在 `[Shot 1]` 内部」
+  ask: '全局风格句是否写在 detailed_description 开头、[Shot 1] 之前，而没有放进 [Shot 1] 内部？
+
+    '
+  fail_hint: 把 [Shot 1] 内的风格句整段移到 detailed_description 开头、[Shot 1] 之前。
+  _layer: L8
+- id: seg_style_subject_numbering
+  scope: 分段
+  name: 风格主体编号靠后
+  source: skills/h3-realtime-toon-cgi/SKILL.md:16「把它定义为编号靠后的 `<Subject N>`(`<Subject 1>` 留给角色)」
+  ask: '有风格参考图时，是否把风格定义为编号靠后的 <Subject N>，并把 <Subject 1> 留给角色？
+
+    '
+  fail_hint: 把风格主体的编号从 Subject 1 改成 Subject 2，Subject 1 指回角色。
+  _layer: L8
+- id: seg_subject_definitions_field
+  scope: 分段
+  name: subject_definitions 字段内容
+  source: skills/h3-realtime-toon-cgi/SKILL.md:17「写明该风格主体来自 `<Picture N>`,只用于轮廓粗细、阴影软硬、发束光泽和引擎画面感」
+  ask: 'subject_definitions 是否写明该风格主体取自 <Picture N>，且只用于轮廓粗细、阴影软硬、发束光泽与引擎画面感？
+
+    '
+  fail_hint: 在 subject_definitions 补 style subject from <Picture 2>, controls line weight, shadow softness, hair sheen and engine look only。
+  _layer: L8
+- id: seg_summary_reference_generation
+  scope: 分段
+  name: summary 声明 reference generation
+  source: skills/h3-realtime-toon-cgi/SKILL.md:18「声明 `[reference generation]`,说明渲染跟随该风格主体」
+  ask: 'summary 是否声明了 [reference generation]，并说明渲染跟随该风格主体？
+
+    '
+  fail_hint: 在 summary 段补 [reference generation] rendering follows <Subject 2>。
+  _layer: L8
+- id: seg_retention_weak_reference
+  scope: 分段
+  name: 风格主体用 weak_reference
+  source: skills/h3-realtime-toon-cgi/SKILL.md:19「风格主体用 `weak_reference`,并列出被参考的渲染特征」
+  ask: 'retention_analysis 是否把风格主体标为 weak_reference，并列出被参考的渲染特征？
+
+    '
+  fail_hint: 把风格主体的强度从 strong 改为 weak_reference，并列出所取的渲染特征。
+  _layer: L8
+- id: seg_multi_ref_one_subject
+  scope: 分段
+  name: 多格参考只定义一主体
+  source: skills/h3-realtime-toon-cgi/SKILL.md:38「同一角色的多格参考只定义一个主体」
+  ask: '同一角色的多格参考是否只定义为一个主体，没有拆成多个 <Subject>？
+
+    '
+  fail_hint: 把拼图中的多格合并到同一个 Subject 定义下。
+  _layer: L8
+output_format: "  逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；\n  **不要引用证据原文**。通过/不适用只写判定；不通过必须给两个字段：\n    ｜ 缺失：<缺什么，≤15 字> ｜ 改法：「<能直接粘进提示词的一句英文；指名写哪个主体/哪个数值>」\n  引不出原文写「无证据」并按不通过处理；改法不许写「补充细节」「写清楚些」这类空话。\n\
+  \  1. 【运镜写没写清】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  2. 【结尾仍在进行】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  3. 【段尾动作密度】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  4. 【质感来自光比不来自形容词】<通过/不通过/不适用> ｜ 缺失：<≤15\
+  \ 字> ｜ 改法：<仅不通过时写>\n  5. 【画风兜底】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  6. 【画风五层】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  7. 【速度五件套】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  8. 【沿用用户指定参数】<通过/不通过/不适用>\
+  \ ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  9. 【遮挡处补全与已确认结构一致】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  10. 【风格参考只取渲染质感】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  11. 【数值锚点用肯定句写实】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n\
+  \  12. 【风格句写明实时三维卡通渲染】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  13. 【段边界与镜切点错开（动作顺接）】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  14. 【段资产＝本段实际用到的（不多不少、对应正确）】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n \
+  \ 15. 【风格块每段齐全（自足）】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  16. 【段首承接写清（四件套＋动作顺接）】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  17. 【全局风格句位置】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  18. 【风格主体编号靠后】<通过/不通过/不适用>\
+  \ ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  19. 【subject_definitions 字段内容】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  20. 【summary 声明 reference generation】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  21. 【风格主体用 weak_reference】<通过/不通过/不适用>\
+  \ ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  22. 【多格参考只定义一主体】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n"

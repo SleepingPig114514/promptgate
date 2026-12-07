@@ -2,10 +2,15 @@
 """skill_intake.py —— 技能纳入的机械部分：切节、摘录、产候选、算率、查格式。
 
 它做什么（都是可复算的）：
-    survey   按 `## ` / `### ` 切节，给每节标操作信号词与规约词计数，产「节清单＋需求单」
+    survey   按 `## ` / `### ` 切节，给每节标操作信号词与规约词计数，产「节清单＋节正文内联＋需求单」
+             （正文直接给足，模型不必再去读文件；单节 >3000 字截断，总量 >300 KB 按节序截断）
     extract  把选中节的完整原文（带真实行号）抄进抽取需求单
-    dups     同层内用字段法打分，只产候选对，写成待裁决表
-    rate     解析裁决表，算同判法率、查异常
+    dups     全层字段法打分（层不作为去重单元），每条新条款取 top-N 候选，写成待裁决表
+    rate     解析裁决表，算同判法率、查异常（四档：同判法／包含／重叠但独立／不同判法；
+             同一旧条被 ≥3 条新条判「包含」且未完成接手也计异常）
+    replace  按「判定=包含 且方向=旧⊃新」把被含旧条退役：拆旧条 ask 逐项找接手新条，
+             有一项无人接手就阻塞、不退役；全部接手才把旧条整段移入 retired: 块
+             （加 reason／replaced_by）；--dry-run 只打印补丁与阻塞清单；实写备份+失败回滚
     lint     两个模式（二选一）：
              --list <清单>    查条款清单的出处行号、出处引文漂移、层名、id、表列数
              --ruleset <集>   对规则集每条跑 §9.2 的四道机器门槛（1 出处／3 非操作约束／
@@ -16,7 +21,9 @@
     ai       把需求单原样交给模型（复用 judge._call_judge_file 的文件通道），答案落盘
              `--out`（缺省＝需求单同目录 `<名>_结果.md`），文件头记来源/时间/tokens、
              文件尾带「需人审、再交 apply」；--dry-run 只打印字符数、档位与命令形状，不调 AI；
-             超时/空回答/error 非空 → exit 11，答案不写（另存 `.err.txt` 留证据）
+             超时/空回答/error 非空 → exit 11，答案不写（另存 `.err.txt` 留证据）；
+             形态闸（工具调用标记／去空白 <50 字／要求 yaml 却无 id:／要求节分类却无写法也无操作）
+             命中任一同样 exit 11、答案不写、只写 `<out>.err.txt`——不让「模型没给答案」冒充成功
              ——它只负责「送单＋落盘」，不判对错，也不入库
     status   六阶段进度表（S1 节清单／S2 节分类／S3 抽取单／S4 条款清单／S5 裁决／S6 过闸）：
              逐技能判产物落没落盘、下一步该跑哪条命令。纯读文件——不跑 AI、不写盘（含 out/）；
@@ -28,12 +35,16 @@
     · 不判「这条有用／没用」，粗筛只做减法，只有整节命中操作信号词且无任何规约词时，
       才给一条「建议排除（供参考）」——它仍不是结论；
     · 不判「这两条是不是同判法」，字段分只用来决定先读哪一对。
+    · replace 不判「哪条新条接哪一项」——接手关系只认裁决理由里点名的项与文本比对，
+      脚本只做拆项、核对与写补丁，语义结论仍由人或 AI 在裁决表里给出。
 
 用法：
-    python skill_intake.py survey  skills/h3-prompt-writing
+    python skill_intake.py add     /path/to/skill.zip [--force]      # 收包：落到 skills/<名>/
+    python skill_intake.py survey  skills/h3-prompt-writing          # 也可裸名：survey h3-prompt-writing
     python skill_intake.py extract skills/h3-prompt-writing [--sections 1,3,5]
     python skill_intake.py dups    docs/条款清单_h3-prompt-writing.md [--ruleset rulesets/v0.1_antidestroy]
     python skill_intake.py rate    out/requests/_03_裁决.md [--total 87]
+    python skill_intake.py replace out/requests/_03_裁决结果.md --ruleset rulesets/v0.1_antidestroy --dry-run
     python skill_intake.py lint    --list docs/条款清单_h3-prompt-writing.md [--skill-dir skills/h3-prompt-writing]
     python skill_intake.py lint    --ruleset rulesets/v0.1_antidestroy
     python skill_intake.py apply   out/requests/_apply_样例.yaml --ruleset rulesets/v0.1_antidestroy --dry-run
@@ -46,7 +57,9 @@
 """
 import argparse
 import contextlib
+import difflib
 import glob
+import hashlib
 import importlib.util
 import io
 import os
@@ -54,7 +67,9 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+import zipfile
 
 import yaml
 
@@ -86,6 +101,10 @@ ROUTE_HINT_PATTERNS = [
 ROUTE_HINT_MAX = 3
 
 EXCERPT_LIMIT = 400 * 1024          # 抽取需求单单文件上限
+
+# 节正文内联（survey 产物）：模型只吃这一份单，不该再去读文件
+BODY_SECTION_CHAR_LIMIT = 3000      # 单节正文超过此字符数 → 截断并标注本节总字数
+BODY_TOTAL_BYTE_LIMIT = 300 * 1024  # 全部节正文累计上限；超了按节序截断并在文件头注明
 
 # 层名合法集：层号 + 允许的中文名（规则集与清单里的写法并存，按别名收）
 LAYER_ALIASES = {
@@ -233,6 +252,39 @@ def route_hints(text):
     return hits[:ROUTE_HINT_MAX]
 
 
+def section_bodies(secs, lines):
+    """把每节正文原样内联进节清单，供 t01/t02 直接判，不必再去读文件。
+
+    单节 > BODY_SECTION_CHAR_LIMIT 字符 → 截断并写「…（本节共 N 字，已截断）」；
+    累计超过 BODY_TOTAL_BYTE_LIMIT → 按节序不再内联，留占位并在文件头注明。
+    返回 (blocks, dropped_nos, total_bytes, hit_cap)。
+    """
+    blocks, dropped = [], []
+    total, hit_cap = 0, False
+    for s in secs:
+        head = "### S%d · %s（行 %d–%d）" % (s["no"], s["title"], s["start"], s["end"])
+        if hit_cap:
+            dropped.append(s["no"])
+            blocks.append("%s\n\n（本节正文未内联：节正文总量已过 %d KB 上限，"
+                          "需单独 `extract --sections %d` 取）\n" % (head, BODY_TOTAL_BYTE_LIMIT // 1024, s["no"]))
+            continue
+        raw = section_text(lines, s).strip("\n")
+        n_char = len(raw)
+        if n_char > BODY_SECTION_CHAR_LIMIT:
+            raw = raw[:BODY_SECTION_CHAR_LIMIT].rstrip() + "\n\n…（本节共 %d 字，已截断）" % n_char
+        block = "%s\n\n%s\n" % (head, raw)
+        n_bytes = byte_len(block)
+        if total + n_bytes > BODY_TOTAL_BYTE_LIMIT:
+            hit_cap = True
+            dropped.append(s["no"])
+            blocks.append("%s\n\n（本节正文未内联：节正文总量已过 %d KB 上限，"
+                          "需单独 `extract --sections %d` 取）\n" % (head, BODY_TOTAL_BYTE_LIMIT // 1024, s["no"]))
+            continue
+        blocks.append(block)
+        total += n_bytes
+    return blocks, dropped, total, hit_cap
+
+
 def section_table(secs, lines):
     rows = ["| 序号 | 层级 | 标题 | 起止行 | 行数 | ops_hits | rule_hits | 处置建议 | route_hint |",
             "|---|---|---|---|---|---|---|---|---|"]
@@ -275,12 +327,40 @@ def skill_md(skill_dir):
     return None
 
 
+def available_skill_names():
+    """skills/ 下含 SKILL.md 的子目录名（即可用技能全集，survey 的 label 同口径）。"""
+    base = os.path.join(ROOT, "skills")
+    if not os.path.isdir(base):
+        return []
+    return [d for d in sorted(os.listdir(base))
+            if os.path.isfile(os.path.join(base, d, "SKILL.md"))]
+
+
+def resolve_skill_arg(raw):
+    """survey/extract 位置参数解析：裸名 → skills/<名>；都不存在 → 列全部可用技能名，退 2。
+
+    顺序：原始路径（存在就用）→ 不以 `skills/` 开头且原目录不存在 → 试 `skills/<名>`。
+    这样既保留 `survey skills/x` 与 `survey 绝对/相对路径`，又让 `survey x` 直接可用。
+    """
+    if os.path.exists(raw):
+        return raw
+    norm = (raw or "").strip().replace("\\", "/")
+    if norm and not norm.startswith("skills/"):
+        cand = os.path.join(ROOT, "skills", norm)
+        if os.path.exists(cand):
+            return cand
+    print("【参数错】找不到技能：%s" % raw)
+    names = available_skill_names()
+    print("可用技能（skills/ 下含 SKILL.md 的子目录，共 %d 个）：" % len(names))
+    for n in names:
+        print("  - %s" % n)
+    sys.exit(2)
+
+
 # ---------------------------------------------------------------- survey
 
 def cmd_survey(a):
-    src = a.skill_dir
-    if not os.path.exists(src):
-        die_not_found("目录或文件不存在：%s" % src)
+    src = resolve_skill_arg(a.skill_dir)
     md = skill_md(src)
     if not md:
         die_not_found("%s 下没有 SKILL.md（也找不到唯一 .md）" % src)
@@ -321,6 +401,16 @@ def cmd_survey(a):
     body.append("")
     body.append(table)
     body.append("")
+    blocks, dropped, body_bytes, hit_cap = section_bodies(secs, lines)
+    body.append("## 节正文（供分类与抽取使用，不需再读文件）")
+    body.append("")
+    if hit_cap:
+        body.append("> 注：节正文总量超过 %d KB 上限，已按节序截断；未内联的节：%s（需对它们单独 "
+                    "`extract --sections` 取）。" % (BODY_TOTAL_BYTE_LIMIT // 1024,
+                                                   "、".join("S%d" % n for n in dropped)))
+        body.append("")
+    body.append("\n".join(blocks))
+    body.append("")
     body.append("## 需求单（t01 · 逐节判性质）")
     body.append("")
     body.append(render("t01_节分类.md", {
@@ -340,6 +430,9 @@ def cmd_survey(a):
     out("节数：%d （H2 %d ／ H3 %d，表内共 %d 行）" % (len(secs), n_h2, n_h3, len(secs)))
     out("建议排除（供参考，非结论）：%d 节" % len(excl))
     out("route_hint 命中节数：%d/%d" % (sum(1 for s in secs if s["route_hint"]), len(secs)))
+    out("节正文内联：%d/%d 节，%d 字节（单节上限 %d 字／总量上限 %d KB）"
+        % (len(secs) - len(dropped), len(secs), body_bytes,
+           BODY_SECTION_CHAR_LIMIT, BODY_TOTAL_BYTE_LIMIT // 1024))
     out("前 5 节：")
     for s in secs[:5]:
         out("  %2d  %s  %-40s %d-%d  %d 行  ops=%s  rule=%d  %s" % (
@@ -372,9 +465,7 @@ def marked_white_list(md_path):
 
 
 def cmd_extract(a):
-    src = a.skill_dir
-    if not os.path.exists(src):
-        die_not_found("目录或文件不存在：%s" % src)
+    src = resolve_skill_arg(a.skill_dir)
     md = skill_md(src)
     if not md:
         die_not_found("%s 下没有 SKILL.md（也找不到唯一 .md）" % src)
@@ -474,6 +565,188 @@ def cmd_extract(a):
     if skipped:
         out("【截断】超上限未摘 %d 节：%s" % (len(skipped), "、".join("#%d" % s["no"] for s in skipped)))
     out("已写：%s（%d 字节）" % (rel(path), total))
+    return 0
+
+
+# ---------------------------------------------------------------- add
+#
+# 收包入口：把一个技能目录或 .zip 落到 skills/<名>/，校 SKILL.md、拒同名覆盖（除非 --force）、
+# 登记来源清单。校验在 staging 里做，通过才 commit——失败时目标目录不受影响（不是「删半截」）。
+
+SOURCE_LIST = os.path.join(ROOT, "skills", "来源清单.md")
+SOURCE_HEADER = ["名", "来源", "日期", "哈希"]
+
+
+def _sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _sha256_tree(root):
+    """目录内容哈希：按相对路径排序后逐个喂「路径 + 文件字节」，确定性可复算。"""
+    h = hashlib.sha256()
+    for base, dirs, files in os.walk(root):
+        dirs.sort()
+        for fn in sorted(files):
+            fp = os.path.join(base, fn)
+            relp = os.path.relpath(fp, root).replace("\\", "/")
+            h.update(relp.encode("utf-8"))
+            try:
+                with open(fp, "rb") as f:
+                    for chunk in iter(lambda: f.read(65536), b""):
+                        h.update(chunk)
+            except OSError:
+                h.update(b"<unreadable>")
+    return h.hexdigest()
+
+
+def _resolve_add_source(src):
+    """→ (名, 要拷的目录, 来源显示串, 哈希12, 临时目录列表)。
+
+    zip：解压到临时目录；最外层只有单一目录 → 用那个目录名，否则用 zip 文件名去扩展名。
+    目录：直接用目录名（去尾斜杠）。
+    """
+    tmps = []
+    if os.path.isdir(src):
+        clean = os.path.abspath(src).rstrip("\\/")
+        name = os.path.basename(clean)
+        return name, clean, rel(clean), _sha256_tree(clean)[:12], tmps
+    if os.path.isfile(src) and (src.lower().endswith(".zip") or zipfile.is_zipfile(src)):
+        tmp = tempfile.mkdtemp(prefix="skill_add_")
+        tmps.append(tmp)
+        with zipfile.ZipFile(src) as zf:
+            zf.extractall(tmp)
+        entries = [e for e in os.listdir(tmp)
+                   if e not in ("__MACOSX", ".DS_Store") and not e.startswith("._")]
+        if len(entries) == 1 and os.path.isdir(os.path.join(tmp, entries[0])):
+            name = entries[0]
+            srcdir = os.path.join(tmp, entries[0])
+        else:
+            name = os.path.splitext(os.path.basename(src))[0]
+            srcdir = tmp
+        return name, srcdir, rel(os.path.abspath(src)), _sha256_file(src)[:12], tmps
+    die_bad_arg("add 只接受技能目录或 .zip：%s" % src)
+    raise SystemExit(2)
+
+
+def _append_source_row(name, source, date, hash12):
+    """在 来源清单.md 追加一行：表头（名/来源/日期/哈希）不存在则先建。"""
+    row_cells = [name, source, date, hash12]
+    lines = read_lines(SOURCE_LIST) if os.path.isfile(SOURCE_LIST) else []
+    hdr_idx = -1
+    for i, ln in enumerate(lines):
+        if not ln.strip().startswith("|"):
+            continue
+        cells = split_row(ln)
+        if [c.strip() for c in cells] == SOURCE_HEADER:
+            hdr_idx = i
+            break
+    row = "| " + " | ".join(c.replace("|", "/") for c in row_cells) + " |"
+    if hdr_idx < 0:
+        # 建新段 + 表头 + 行
+        block = ["", "## add 登记（skill_intake.py add 自动追加）", "",
+                 "| " + " | ".join(SOURCE_HEADER) + " |",
+                 "|" + "---|" * len(SOURCE_HEADER), row]
+        text = "\n".join(lines + block).rstrip("\n") + "\n"
+        write_text(SOURCE_LIST, text)
+        return
+    # 找到该表最后一行（其后连续 | 行）的插入点
+    end = hdr_idx + 1
+    while end < len(lines) and lines[end].strip().startswith("|"):
+        end += 1
+    lines.insert(end, row)
+    write_text(SOURCE_LIST, "\n".join(lines).rstrip("\n") + "\n")
+
+
+def cmd_add(a):
+    src = a.source
+    if not os.path.exists(src):
+        die_not_found("来源不存在：%s" % src)
+
+    name, srcdir, source_label, hash12, tmps = _resolve_add_source(src)
+    if not name or name in (".", ".."):
+        for t in tmps:
+            shutil.rmtree(t, ignore_errors=True)
+        die_bad_arg("无法从来源推出技能名：%s" % src)
+
+    target = os.path.join(ROOT, "skills", name)
+    if os.path.isdir(target) and not a.force:
+        for t in tmps:
+            shutil.rmtree(t, ignore_errors=True)
+        out("【已存在】skills/%s；如需覆盖加 --force" % name)
+        return 2
+
+    # 先在 staging 校验，通过才落位（失败＝目标不动，不是删半截）
+    staging = tempfile.mkdtemp(prefix="skill_stage_")
+    tmps.append(staging)
+    staged = os.path.join(staging, "skill")
+    try:
+        shutil.copytree(srcdir, staged)
+    except Exception as e:  # noqa: BLE001
+        for t in tmps:
+            shutil.rmtree(t, ignore_errors=True)
+        out("【复制失败】%s（%s）；未写入 skills/" % (name, e))
+        return 2
+
+    md = skill_md(staged)
+    if not md:
+        for t in tmps:
+            shutil.rmtree(t, ignore_errors=True)
+        out("【回滚】%s 下没有 SKILL.md（也找不到唯一 .md），未写入 skills/%s" % (name, name))
+        return 2
+
+    # commit：同名存在则先挪到备份，落位失败再还原
+    backup = None
+    try:
+        if os.path.isdir(target):
+            backup = target + ".bak_add"
+            if os.path.exists(backup):
+                shutil.rmtree(backup)
+            shutil.move(target, backup)
+        shutil.move(staged, target)
+    except Exception as e:  # noqa: BLE001
+        if backup and os.path.isdir(backup) and not os.path.isdir(target):
+            shutil.move(backup, target)
+        for t in tmps:
+            shutil.rmtree(t, ignore_errors=True)
+        out("【落位失败】%s（%s）；已还原原目录" % (name, e))
+        return 2
+    if backup and os.path.isdir(backup):
+        shutil.rmtree(backup, ignore_errors=True)
+    for t in tmps:
+        shutil.rmtree(t, ignore_errors=True)
+
+    # 统计（复用 survey 的切节与路由判定）
+    md2 = skill_md(target)
+    lines = read_lines(md2)
+    secs = build_sections(scan_headings(lines), len(lines))
+    n_route = sum(1 for s in secs if route_hints(section_text(lines, s)))
+    n_files = 0
+    total_bytes = 0
+    for base, _dirs, files in os.walk(target):
+        for fn in files:
+            n_files += 1
+            try:
+                total_bytes += os.path.getsize(os.path.join(base, fn))
+            except OSError:
+                pass
+
+    date = time.strftime("%Y-%m-%d")
+    _append_source_row(name, source_label, date, hash12)
+
+    out("已收：skills/%s/" % name)
+    out("  来源：%s（哈希 %s）" % (source_label, hash12))
+    out("  切节文件：%s（%d 行）" % (rel(md2), len(lines)))
+    out("  节数：%d（H2 %d ／ H3 %d）" % (
+        len(secs), sum(1 for s in secs if s["level"] == "H2"),
+        sum(1 for s in secs if s["level"] == "H3")))
+    out("  路由型：%s（route_hint 命中 %d/%d 节）" % (
+        "是" if n_route else "否", n_route, len(secs)))
+    out("  文件数：%d，总字节：%d" % (n_files, total_bytes))
+    out("  已登记：%s" % rel(SOURCE_LIST))
     return 0
 
 
@@ -607,6 +880,24 @@ def id_roots(ident):
     return {p for p in re.split(r"[_\-]", ident.lower()) if p}
 
 
+def cross_layer(new_layer, old_layer):
+    """两层都标了且不同 → 跨层。只标了一边（空）不算跨层——无从比。"""
+    nl, ol = layer_key(new_layer or ""), layer_key(old_layer or "")
+    return bool(nl and ol and nl != ol)
+
+
+def cross_cell(new_layer, old_layer):
+    if cross_layer(new_layer, old_layer):
+        return "旧 %s / 新 %s" % (layer_key(old_layer), layer_key(new_layer))
+    return "—"
+
+
+# t03 模板已改四档（2026-12-07：同判法／包含／重叠但独立／不同判法），
+# 模板自带「跨层」列（层不作为去重单元）。这里只渲染，不再做生成期替换。
+def render_t03(vars_):
+    return render("t03_同判法裁决.md", vars_)
+
+
 def cmd_dups(a):
     cl_path = a.clause_list
     if not os.path.isfile(cl_path):
@@ -616,116 +907,267 @@ def cmd_dups(a):
         rs_dir = os.path.join(ROOT, rs_dir)
     rules = load_ruleset(rs_dir)
 
-    lines = read_lines(cl_path)
-    t = find_table(parse_tables(lines), ["建议 id", "归层"])
-    if not t:
-        die_bad_arg("%s 里找不到含「建议 id」「归层」的表" % rel(cl_path))
-    ci, cl, cc = col(t, "建议 id"), col(t, "归层"), col(t, "一句话判据")
-    if cc < 0:
-        cc = 2   # 表头写法可能不同，退到第 3 列
+    if cl_path.lower().endswith((".yaml", ".yml")):
+        # yaml 清单（t02 直产）：复用 load_fragment 剥注释头/附录节，直接按条目取 id/layer/name+ask
+        frag, _note = load_fragment(cl_path)
+        news = []
+        for k, it in enumerate(frag, 1):
+            if not isinstance(it, dict):
+                continue
+            ident = str(it.get("id") or "").strip()
+            if not ident:
+                continue
+            brief = ("%s %s" % (it.get("name") or "", it.get("ask") or "")).strip()
+            news.append({
+                "id": ident,
+                "layer": layer_key(str(it.get("layer") or "")),
+                "brief": brief,
+                "line": k,
+            })
+        if not news:
+            die_bad_arg("%s 里没有带 id 的 yaml 条款" % rel(cl_path))
+    else:
+        lines = read_lines(cl_path)
+        t = find_table(parse_tables(lines), ["建议 id", "归层"])
+        if not t:
+            die_bad_arg("%s 里找不到含「建议 id」「归层」的表" % rel(cl_path))
+        assert t is not None
+        ci, cl, cc = col(t, "建议 id"), col(t, "归层"), col(t, "一句话判据")
+        if cc < 0:
+            cc = 2   # 表头写法可能不同，退到第 3 列
 
-    news = []
-    for lineno, cells in t["rows"]:
-        if len(cells) <= max(ci, cl):
-            continue
-        ident = cells[ci].strip()
-        if not ident:
-            continue
-        news.append({
-            "id": ident,
-            "layer": layer_key(cells[cl]),
-            "brief": cells[cc].strip(),
-            "line": lineno,
-        })
-    if not news:
-        die_bad_arg("%s 的主表里没有可解析的新条款" % rel(cl_path))
+        news = []
+        for lineno, cells in t["rows"]:
+            if len(cells) <= max(ci, cl):
+                continue
+            ident = cells[ci].strip()
+            if not ident:
+                continue
+            news.append({
+                "id": ident,
+                "layer": layer_key(cells[cl]),
+                "brief": cells[cc].strip(),
+                "line": lineno,
+            })
+        if not news:
+            die_bad_arg("%s 的主表里没有可解析的新条款" % rel(cl_path))
 
     by_layer = {}
     for n in news:
         by_layer.setdefault(n["layer"], []).append(n)
 
-    pairs = []
-    for lk in sorted(by_layer):
-        pool = [r for r in rules if layer_key(r["layer"]) == lk]
-        scored = []
-        for n in by_layer[lk]:
-            nb = bigrams(n["brief"])
-            nid = id_roots(n["id"])
-            for r in pool:
-                s_cjk = jaccard(nb, bigrams((r.get("name", "") + " " + r.get("ask", ""))))
-                s_id = jaccard(nid, id_roots(r["id"]))
-                score = 0.6 * s_cjk + 0.4 * s_id
-                if score <= 0:
-                    continue
-                scored.append((score, s_cjk, s_id, n, r))
-        scored.sort(key=lambda x: -x[0])
-        pairs.extend(scored[:5])
+    top_n = max(0, int(getattr(a, "top", 5)))
+    total_possible = len(news) * len(rules)
 
-    pairs.sort(key=lambda x: (layer_key(x[3]["layer"]), -x[0]))
+    # 全层比对（2026-12-07）：层不作为去重单元，候选不再按层过滤。
+    # 旧实现在同层内取 top-5，实测漏掉 style_five_layers（L6）× 4 条 L5 条款的跨层同判法，
+    # 另有 18/38 条新条款零候选——零候选会被误读成「没有重复」。
+    #
+    # 打分口径（2026-12-07 改）：Jaccard 单独用对长短不对称的稿子失效——新条款是短句、
+    # 旧判据 ask 是长段，交集被并集稀释（实测 style_five_layers 与 4 条 L5 条款只有 0.02–0.04，
+    # 反被「id 词根同是 vis_」的无关条挤掉）。加一项**单向覆盖度** |新∩旧| / |新|：
+    # 「旧条里能不能找到新条说的内容」，短句对长段不吃亏。id 词根只留 0.15 作同族提示。
+    scored_by_new = []
+    for n in news:
+        nb = bigrams(n["brief"])
+        nid = id_roots(n["id"])
+        scored = []
+        for r in rules:
+            if r["id"] == n["id"]:
+                continue
+            ob = bigrams((r.get("name", "") + " " + r.get("ask", "")))
+            s_cov = (len(nb & ob) / float(len(nb))) if nb else 0.0
+            s_cjk = jaccard(nb, ob)
+            s_id = jaccard(nid, id_roots(r["id"]))
+            score = 0.6 * s_cov + 0.25 * s_cjk + 0.15 * s_id
+            if score <= 0:
+                continue
+            scored.append({"score": score, "s_cov": s_cov, "s_cjk": s_cjk, "s_id": s_id,
+                           "ratio": 0.0, "n": n, "r": r, "fallback": False})
+        scored.sort(key=lambda x: (-x["score"], x["r"]["id"]))
+        if top_n > 0:
+            scored = scored[:top_n]
+        if not scored:
+            # 兜底：字段分全 0 也保一条最近候选（字符级相似度），保证每条新条款都有候选。
+            # 标「兜底」而不是「无候选」——这类对是低信号，仍需读 ask 裁定，不能当「没重复」。
+            cand = []
+            for r in rules:
+                if r["id"] == n["id"]:
+                    continue
+                ratio = difflib.SequenceMatcher(
+                    None, n["brief"], (r.get("name", "") + " " + r.get("ask", ""))).ratio()
+                cand.append((ratio, r))
+            cand.sort(key=lambda x: (-x[0], x[1]["id"]))
+            keep = cand[:max(1, top_n)] if top_n > 0 else cand[:1]
+            for ratio, r in keep:
+                scored.append({"score": 0.0, "s_cov": 0.0, "s_cjk": 0.0, "s_id": 0.0,
+                               "ratio": ratio, "n": n, "r": r, "fallback": True})
+        scored_by_new.append((n, scored))
+
+    pairs = [p for _n, lst in scored_by_new for p in lst]
+    covered = sum(1 for _n, lst in scored_by_new if lst)
+    cross_pairs = [p for p in pairs if cross_layer(p["n"]["layer"], p["r"]["layer"])]
 
     label = label_from_md(cl_path)
     if not label:
         out("【提示】未能从清单文件名取到技能名（约定 `<技能>_0N_...`），产物落 `out/requests/_03_裁决.md`。")
-    out_path = os.path.join(OUT_DIR, "%s_03_裁决.md" % label)
+    stem = "%s_03_裁决" % label
+    title_name = label or re.sub(r"^条款清单_", "",
+                                 os.path.splitext(os.path.basename(cl_path))[0])
 
-    body = ["# 同判法裁决表 · %s" % (label or re.sub(r"^条款清单_", "",
-                                                    os.path.splitext(os.path.basename(cl_path))[0])), ""]
-    body.append("> **以下仅为字段法候选，非结论；必须逐对读 ask 全文做语义裁决。**")
-    body.append(">")
-    body.append("> 候选由字段法生成：中文字符 bigram Jaccard（判据 vs 旧条 name+ask）× 0.6 ＋ id 词根 Jaccard × 0.4，"
-                "只在同层内比对、每层取 top-5。分数只用来决定先读哪一对，不作判定依据。")
-    body.append("")
-    body.append("| 项 | 值 |")
-    body.append("|---|---|")
-    body.append("| 新条款清单 | `%s` |" % rel(os.path.abspath(cl_path)))
-    body.append("| 新条款 | %d 条（同层可比 %d 条） |" % (len(news), sum(len(v) for v in by_layer.values())))
-    body.append("| 现有判据 | %d 条（`%s`） |" % (len(rules), rel(rs_dir)))
-    body.append("| 候选对 | %d 对（每层 top-5，仅候选） |" % len(pairs))
-    body.append("")
-    body.append("## 候选对（待裁决）")
-    body.append("")
-    body.append("| # | 新条款 id | 旧判据 id | 判定 | 理由 | 处置 |")
-    body.append("|---|---|---|---|---|---|")
-    for i, (score, _sc, _si, n, r) in enumerate(pairs, 1):
-        body.append("| %d | %s | %s |  |  |  |" % (i, n["id"], r["id"]))
-    body.append("")
-    body.append("## 字段分明细（仅供排序，不作为结论）")
-    body.append("")
-    body.append("| # | 新条款 id | 旧判据 id | 同层 | 字段分 | bigram | id 词根 | 新条判据（截断） | 旧条 name |")
-    body.append("|---|---|---|---|---|---|---|---|---|")
-    for i, (score, sc, si, n, r) in enumerate(pairs, 1):
-        body.append("| %d | %s | %s | %s | %.3f | %.3f | %.3f | %s | %s |" % (
-            i, n["id"], r["id"], n["layer"] or "—", score, sc, si,
-            n["brief"][:34].replace("|", "\\|"), r.get("name", "").replace("|", "\\|")))
-    body.append("")
-    body.append("## 需求单（t03 · 同判法裁决）")
-    body.append("")
-    body.append(render("t03_同判法裁决.md", {
-        "清单路径": rel(os.path.abspath(cl_path)),
-        "现有条数": str(len(rules)),
-        "规则集": rel(rs_dir),
-        "候选表": ("| # | 新条款 id | 旧判据 id |\n|---|---|---|\n" +
-                   "\n".join("| %d | %s | %s |" % (i, n["id"], r["id"])
-                             for i, (_s, _a, _b, n, r) in enumerate(pairs, 1))),
-    }))
-    body.append("")
+    # 对数过大时分批：每份需求单 ≤ BATCH_MAX 对，AI 单次作答才不会截断/漏行。
+    BATCH_MAX = 120
+    batches = [pairs[i:i + BATCH_MAX] for i in range(0, len(pairs), BATCH_MAX)] or [[]]
 
-    size = write_text(out_path, "\n".join(body))
+    written = []
+    for bi, batch in enumerate(batches, 1):
+        suffix = "" if len(batches) == 1 else "_%02d" % bi
+        out_path = os.path.join(OUT_DIR, "%s%s.md" % (stem, suffix))
+        batch_cross = [p for p in batch if cross_layer(p["n"]["layer"], p["r"]["layer"])]
+        fallback_n = sum(1 for p in batch if p["fallback"])
+
+        body = []
+        head = "# 同判法裁决表 · %s" % title_name
+        if len(batches) > 1:
+            head += "（第 %d/%d 批）" % (bi, len(batches))
+        body.append(head)
+        body.append("")
+        body.append("**覆盖 %d/%d 条新条款（%d/%d 对候选）**" % (
+            covered, len(news), len(pairs), total_possible))
+        if len(batches) > 1:
+            body.append("（本份第 %d/%d 批，%d 对；每份上限 %d 对）"
+                        % (bi, len(batches), len(batch), BATCH_MAX))
+        body.append("")
+        body.append("> **以下仅为字段法候选，非结论；必须逐对读 ask 全文做语义裁决。**")
+        body.append(">")
+        body.append("> 候选由字段法生成：**单向覆盖度**（新条 bigram 落进旧条 name+ask 的比例）× 0.6 ＋ "
+                    "中文字符 bigram Jaccard × 0.25 ＋ id 词根 Jaccard × 0.15。")
+        body.append("> 覆盖度那一项是给「新条短句 vs 旧条长段」用的：只用 Jaccard 会把真对子稀释掉。")
+        body.append("> **全层比对**——层不作为去重单元：每条新条款对全部现有判据打分，"
+                    "各取 top-%s%s。" % (top_n or "全量", "" if top_n else "（`--top 0`）"))
+        body.append("> `跨层` 列：同层写 `—`，跨层写 `旧 Lx / 新 Ly`；跨层命中一律当异常处理，"
+                    "并同时提示「归层可能不一致」（同一内容被分到两层）。")
+        body.append("> 分数只用来决定先读哪一对，不作判定依据。")
+        body.append("")
+        body.append("| 项 | 值 |")
+        body.append("|---|---|")
+        body.append("| 新条款清单 | `%s` |" % rel(os.path.abspath(cl_path)))
+        body.append("| 新条款 | %d 条（全层比对，不再限同层） |" % len(news))
+        body.append("| 现有判据 | %d 条（`%s`） |" % (len(rules), rel(rs_dir)))
+        body.append("| 候选对 | %d 对（每条新条款 top-%s） |"
+                    % (len(pairs), top_n or "全量"))
+        body.append("| 跨层对 | %d 对 |" % len(cross_pairs))
+        body.append("| 字段分为 0 的兜底对 | %d 对（本批 %d 对） |" % (
+            sum(1 for p in pairs if p["fallback"]), fallback_n))
+        body.append("")
+        body.append("## 候选对（待裁决）")
+        body.append("")
+        body.append("| # | 新条款 id | 旧判据 id | 跨层 | 判定 | 理由 | 处置 |")
+        body.append("|---|---|---|---|---|---|---|")
+        for i, p in enumerate(batch, 1):
+            body.append("| %d | %s | %s | %s |  |  |  |" % (
+                i, p["n"]["id"], p["r"]["id"],
+                cross_cell(p["n"]["layer"], p["r"]["layer"])))
+        body.append("")
+        if batch_cross:
+            body.append("## 跨层候选（%d 对，一律当异常处理）" % len(batch_cross))
+            body.append("")
+            body.append("跨层命中＝同一内容被分到两层：裁决里除「同/不同判法」外，"
+                        "还要提示「归层可能不一致」。")
+            body.append("")
+            body.append("| 新条款 id | 旧判据 id | 跨层 |")
+            body.append("|---|---|---|")
+            for p in batch_cross:
+                body.append("| %s | %s | %s |" % (
+                    p["n"]["id"], p["r"]["id"],
+                    cross_cell(p["n"]["layer"], p["r"]["layer"])))
+            body.append("")
+        body.append("## 字段分明细（仅供排序，不作为结论）")
+        body.append("")
+        body.append("| # | 新条款 id | 旧判据 id | 跨层 | 兜底 | 字段分 | 覆盖 | bigram | id 词根 | "
+                    "新条判据（截断） | 旧条 name |")
+        body.append("|---|---|---|---|---|---|---|---|---|---|---|")
+        for i, p in enumerate(batch, 1):
+            n, r = p["n"], p["r"]
+            body.append("| %d | %s | %s | %s | %s | %s | %.3f | %.3f | %.3f | %s | %s |" % (
+                i, n["id"], r["id"],
+                cross_cell(n["layer"], r["layer"]),
+                ("兜底 %.3f" % p["ratio"]) if p["fallback"] else "—",
+                "0.000" if p["fallback"] else "%.3f" % p["score"],
+                p["s_cov"], p["s_cjk"], p["s_id"],
+                n["brief"][:34].replace("|", "\\|"),
+                r.get("name", "").replace("|", "\\|")))
+        body.append("")
+        # t03 请求必须自带两边 ask 全文：模板要求「必须读两条 ask 全文再判」，只给 id，
+        # 模型就会去 terminal 读文件（实测形态闸命中「<｜｜DSML｜｜ invoke name="terminal"」）。
+        # 这里把本批涉及的新条款/旧判据正文全部内联进 {{候选表}}，让需求单自足。
+        new_meta = {n["id"]: n for n in news}
+        old_meta = {r["id"]: r for r in rules}
+        seen_new, seen_old = [], []
+        for p in batch:
+            if p["n"]["id"] not in seen_new:
+                seen_new.append(p["n"]["id"])
+            if p["r"]["id"] not in seen_old:
+                seen_old.append(p["r"]["id"])
+        new_lines = ["- `%s`｜%s" % (i, new_meta[i]["brief"].replace("\n", " ").strip())
+                     for i in seen_new]
+        old_lines = ["- `%s`｜%s｜%s" % (i,
+                                        (old_meta[i].get("name") or "").replace("\n", " ").strip(),
+                                        (old_meta[i].get("ask") or "").replace("\n", " ").strip())
+                     for i in seen_old]
+        cand = ("| # | 新条款 id | 旧判据 id | 跨层 |\n|---|---|---|---|\n" +
+                "\n".join("| %d | %s | %s | %s |" % (
+                    i, p["n"]["id"], p["r"]["id"],
+                    cross_cell(p["n"]["layer"], p["r"]["layer"]))
+                    for i, p in enumerate(batch, 1)) +
+                "\n\n**新条款判据正文（id｜判据）**\n" + "\n".join(new_lines) +
+                "\n\n**旧判据正文（id｜name｜ask）**\n" + "\n".join(old_lines))
+        body.append("## 需求单（t03 · 同判法裁决）")
+        body.append("")
+        body.append(render_t03({
+            "清单路径": rel(os.path.abspath(cl_path)),
+            "现有条数": str(len(rules)),
+            "规则集": rel(rs_dir),
+            "候选表": cand,
+        }))
+        body.append("")
+
+        size = write_text(out_path, "\n".join(body))
+        written.append((out_path, size, len(batch)))
+
     out("新条款：%d 条；现有判据：%d 条（%s）" % (len(news), len(rules), rel(rs_dir)))
-    out("同层分布：%s" % "、".join("%s %d 条" % (k or "未标层", len(v)) for k, v in sorted(by_layer.items())))
-    out("候选对：%d 对（每层 top-5，仅候选，非结论）" % len(pairs))
-    out("已写：%s（%d 字节）" % (rel(out_path), size))
+    out("覆盖 %d/%d 条新条款（%d/%d 对候选）" % (covered, len(news), len(pairs), total_possible))
+    out("每条新条款保留 top-%s 候选" % (top_n or "全量"))
+    if covered < len(news):
+        miss = [n["id"] for n, lst in scored_by_new if not lst]
+        out("【警告】仍有无候选的新条款（%d 条）：%s" % (len(miss), "、".join(miss[:10])))
+    out("跨层对：%d 对（层不作为去重单元）" % len(cross_pairs))
+    out("同层分布：%s" % "、".join("%s %d 条" % (k or "未标层", len(v))
+                                   for k, v in sorted(by_layer.items())))
+    out("候选对：%d 对（仅候选，非结论）；分 %d 份需求单（每份 ≤%d 对）"
+        % (len(pairs), len(written), BATCH_MAX))
+    for out_path, size, nb in written:
+        out("已写：%s（%d 对，%d 字节）" % (rel(out_path), nb, size))
     return 0
 
 
 # ---------------------------------------------------------------- rate
 
+VERDICT_VALUES = ("同判法", "包含", "重叠但独立", "不同判法")
+
+
 def norm_verdict(v):
-    s = (v or "").strip()
+    s = (v or "").strip().strip("`").strip()
     if not s:
         return "未判"
-    if s.startswith("不同"):
+    if s in VERDICT_VALUES:
+        return s
+    if s.startswith("不同") or s.startswith("不"):
         return "不同判法"
+    if s.startswith("包含") or s.startswith("含"):
+        return "包含"
+    if s.startswith("重叠") or s.startswith("独立"):
+        return "重叠但独立"
     if s.startswith("同"):
         return "同判法"
     return "未判"
@@ -738,6 +1180,17 @@ def norm_action(v):
     if s.startswith("待") or s.startswith("未") or s.startswith("?"):
         return ""
     return s
+
+
+def _retire_marked(action):
+    """处置是否已明确「退役/替换」（含阻塞、待退役、保留字样的都不算完成）。"""
+    s = action or ""
+    if not s:
+        return False
+    if any(w in s for w in ("阻塞", "缺项", "待退役", "不许", "不可退役",
+                            "暂不", "保留", "含而不接手")):
+        return False
+    return ("退役" in s) or ("替换" in s)
 
 
 def cmd_rate(a):
@@ -771,9 +1224,10 @@ def cmd_rate(a):
     if not rows:
         die_bad_arg("裁决表里没有数据行：%s" % rel(path))
 
-    same = [r for r in rows if r["verdict"] == "同判法"]
-    diff = [r for r in rows if r["verdict"] == "不同判法"]
-    und = [r for r in rows if r["verdict"] == "未判"]
+    tiers = {v: [r for r in rows if r["verdict"] == v] for v in VERDICT_VALUES}
+    same, contains = tiers["同判法"], tiers["包含"]
+    overlap, diff, und = tiers["重叠但独立"], tiers["不同判法"], [
+        r for r in rows if r["verdict"] == "未判"]
 
     new_ids = {r["new"] for r in rows}
     same_ids = {r["new"] for r in same}
@@ -788,8 +1242,16 @@ def cmd_rate(a):
     anomalies = {k: v for k, v in old_hits.items() if len(v) >= 3}
     unmarked = {k: v for k, v in anomalies.items() if not any(x["action"] for x in v)}
 
+    # 包含：同一旧条被 ≥3 条新条命中、且旧条未完成接手（处置未标退役/替换）→ 异常。
+    cont_hits = {}
+    for r in contains:
+        cont_hits.setdefault(r["old"], []).append(r)
+    cont_anomalies = {k: v for k, v in cont_hits.items()
+                      if len(v) >= 3 and not any(_retire_marked(x["action"]) for x in v)}
+
     out("裁决表：%s" % rel(path))
-    out("表内对：%d（同判法 %d ／ 不同判法 %d ／ 未判 %d）" % (len(rows), len(same), len(diff), len(und)))
+    out("表内对：%d（同判法 %d ／ 包含 %d ／ 重叠但独立 %d ／ 不同判法 %d ／ 未判 %d）"
+        % (len(rows), len(same), len(contains), len(overlap), len(diff), len(und)))
     out("涉及新条款：%d 条；新增总数（%s）：%d" % (
         len(new_ids), "--total" if a.total is not None else "缺省=表内去重数", total))
     out("同判法率：%d / %d = %.1f%%（门槛 ≤ 15%%）" % (len(same_ids), total, rate * 100))
@@ -800,6 +1262,18 @@ def cmd_rate(a):
             out("  %s ← %s（%d 条，%s）" % (k, "、".join(x["new"] for x in v), len(v), mark))
     else:
         out("异常（旧判据 ≥3 条同判法）：无")
+    if contains:
+        out("包含：%d 对，涉及旧判据 %d 条（可退役 %d ／ 阻塞或其他 %d）" % (
+            len(contains), len(cont_hits),
+            sum(1 for k, v in cont_hits.items() if all(_retire_marked(x["action"]) for x in v)),
+            sum(1 for k, v in cont_hits.items() if not all(_retire_marked(x["action"]) for x in v))))
+    if cont_anomalies:
+        out("异常：旧判据被 ≥3 条新条款判为「包含」且未完成接手 %d 条" % len(cont_anomalies))
+        for k, v in sorted(cont_anomalies.items()):
+            out("  %s ← %s（%d 条，未标记退役/替换）"
+                % (k, "、".join(x["new"] for x in v), len(v)))
+    else:
+        out("异常（包含 ≥3 命中且未完成接手）：无")
     if und:
         out("未判明细（仍待语义裁决，脚本不代判）：")
         for r in und[:20]:
@@ -810,8 +1284,8 @@ def cmd_rate(a):
     if rate > 0.15:
         out("结论：同判法率超门槛（>15%），判 3 —— 抽取过粗，回 C 档重抽。")
         return 3
-    if unmarked:
-        out("结论：存在 ≥3 条同判法命中且未标记处置，判 4。")
+    if unmarked or cont_anomalies:
+        out("结论：存在 ≥3 条命中且未标记处置/未完成接手，判 4。")
         return 4
     if und:
         out("结论：未判 %d 对，裁决未完成，判 5（本脚本对「未判」的专用码；"
@@ -884,8 +1358,52 @@ def parse_source(cell):
     return items, bad
 
 
+def parse_only_ids(spec):
+    """--only：一行一个 id 的文本文件，或 yaml 片段（列表/含 items: 的映射）→ id 集合。
+
+    用于 lint --ruleset 的分段体检：把给定 id 当作「本次待写入」，其余算「历史欠账」。
+    yaml 走 load_fragment（同一套剥注释/截断 markdown 附加节的逻辑），坏格式 → 参数错 exit 2。
+    """
+    if not spec:
+        return None
+    p = spec
+    if not os.path.isabs(p) and not os.path.isfile(p):
+        p = os.path.join(ROOT, spec)
+    if not os.path.isfile(p):
+        die_bad_arg("--only 文件不存在：%s" % spec)
+    ids = set()
+    if p.lower().endswith((".yaml", ".yml")):
+        buf = io.StringIO()
+        frag = []
+        try:
+            with contextlib.redirect_stdout(buf):     # load_fragment 格式错时自己会 print
+                frag, _note = load_fragment(p)
+        except SystemExit:
+            die_bad_arg("--only 的 yaml 解析失败：%s（%s）"
+                        % (spec, buf.getvalue().strip() or "格式不合"))
+        for it in frag:
+            if isinstance(it, dict):
+                ident = str(it.get("id") or "").strip()
+                if ident:
+                    ids.add(ident)
+    else:
+        for ln in read_lines(p):
+            s = ln.strip()
+            if not s or s.startswith("#"):
+                continue
+            m = re.match(r"[a-z0-9_]+", s)          # 允许 `id` 或 `id · …` / `id, …`
+            if m:
+                ids.add(m.group(0))
+    if not ids:
+        die_bad_arg("--only 里没有解析到任何 id：%s" % spec)
+    return ids
+
+
 def cmd_lint(a):
-    """lint：`--list <清单>` 查条款清单，`--ruleset <名/路径>` 查规则集四门槛（二选一）。"""
+    """lint：`--list <清单>` 查条款清单，`--ruleset <名/路径>` 查规则集四门槛（二选一）。
+
+    `--ruleset` 可配 `--only <ids 文件或 yaml>` 做分段体检（本次待写入／历史欠账不阻写入）。
+    """
     lst, pos = a.list_path, a.clause_list
     if lst and pos:
         p1 = os.path.abspath(os.path.join(ROOT, pos))
@@ -900,9 +1418,12 @@ def cmd_lint(a):
         die_bad_arg("lint 需要 --list <清单 md> 或 --ruleset <规则集名/路径>；两者都没给，判不了。"
                     "\n        例：lint --list docs/条款清单_x.md ／ lint --ruleset rulesets/v0.1_antidestroy")
     if cl_path:
+        if getattr(a, "only", None):
+            die_bad_arg("--only 只用于 --ruleset 分段体检，不能与清单模式（--list）同用")
         return lint_list(a, cl_path)
     # 规则集名/路径的解析直接用 check_sources 的实现（找不到时它自己报【参数错】退 2）
-    return lint_ruleset(check_sources_mod().resolve_ruleset(a.ruleset))
+    only = parse_only_ids(getattr(a, "only", None))
+    return lint_ruleset(check_sources_mod().resolve_ruleset(a.ruleset), only)
 
 
 def lint_list(a, cl_path):
@@ -1256,8 +1777,13 @@ def mark(ok):
     return "✓" if ok else "✗"
 
 
-def lint_ruleset(rs_dir):
-    """lint --ruleset：86 条逐条跑门槛 1/3/4/5，出表 + 统计 + 需补清单。"""
+def lint_ruleset(rs_dir, only=None):
+    """lint --ruleset：逐条跑门槛 1/3/4/5，出表 + 统计 + 需补清单。
+
+    only（id 集合，来自 --only）：给了就分两段——`## 本次待写入`（id∈only）与
+    `## 历史欠账（不阻写入）`（其余）；本次段有不过 → 7，仅历史段有不过 → 0。
+    不给 only：保持旧口径（有不过即 7）。
+    """
     items = load_ruleset(rs_dir)
     if not items:
         die_bad_arg("规则集里没有活判据：%s" % rel(rs_dir))
@@ -1284,6 +1810,7 @@ def lint_ruleset(rs_dir):
             "name": it.get("name", ""), "cites": cites, "d": d,
             "g1": g1, "g3": g3, "g4": g4, "g5": g5, "g5kind": g5kind,
             "g4kind": g4kind, "issues": issues,
+            "reasons": {"门槛1": why1, "门槛3": why3, "门槛4": why4, "门槛5": why5},
         })
 
     def layer_of(r):
@@ -1309,22 +1836,60 @@ def lint_ruleset(rs_dir):
             cell("；".join(r["issues"]) or "—", 60)))
     out("")
 
-    # ── 需补清单（只列没过的，按门槛分组，直接可照着补）
-    fails = [r for r in rows if not (r["g1"] and r["g3"] and r["g4"] and r["g5"])]
-    g1f = [r for r in rows if not r["g1"]]
-    g3f = [r for r in rows if not r["g3"]]
-    g4f = [r for r in rows if not r["g4"]]
-    g5f = [r for r in rows if not r["g5"]]
+    # ── 分两段：本次待写入（--only 指定）／历史欠账（不阻写入）
+    def _is_fail(r):
+        return not (r["g1"] and r["g3"] and r["g4"] and r["g5"])
+
+    def _dump_fail_lines(rws):
+        fs = [r for r in rws if _is_fail(r)]
+        if not fs:
+            out("  （全过）")
+            return
+        for r in fs:
+            for label in ("门槛1", "门槛3", "门槛4", "门槛5"):
+                why = (r.get("reasons") or {}).get(label) or ""
+                if why:
+                    out("  %s · %s · %s" % (r["id"], label, why))
+
+    if only:
+        scope_rows = [r for r in rows if r["id"] in only]
+        found = {r["id"] for r in scope_rows}
+        missing = [i for i in only if i not in found]
+        hist_rows = [r for r in rows if r["id"] not in only]
+        scope_fails = [r for r in scope_rows if _is_fail(r)]
+        out("## 本次待写入（%d 条）" % len(scope_rows))
+        out("")
+        if not scope_rows:
+            out("  （--only 的 %d 个 id 均不在本集活条目里；可能尚未 apply）" % len(only))
+        _dump_fail_lines(scope_rows)
+        if missing:
+            out("  注：--only 中 %d 个 id 不在本集：%s"
+                % (len(missing), "、".join(missing[:10])))
+        out("")
+    else:
+        scope_rows, scope_fails, missing = [], [], []
+        hist_rows = rows
+
+    hist_fails = [r for r in hist_rows if _is_fail(r)]
+    out("## 历史欠账（不阻写入）（%d 条）" % len(hist_rows))
+    out("")
+    if only:
+        out("  历史欠账 %d 条，不阻写入。" % len(hist_fails))
+    g1f = [r for r in hist_rows if not r["g1"]]
+    g3f = [r for r in hist_rows if not r["g3"]]
+    g4f = [r for r in hist_rows if not r["g4"]]
+    g5f = [r for r in hist_rows if not r["g5"]]
     miss_hint = [r for r in g5f if r["g5kind"] == "漏填"]
     empty_hint = [r for r in g5f if r["g5kind"] == "空话"]
-
-    out("## 需补清单")
+    out("  历史 %d 条：门槛1 不过 %d 条 · 门槛3 不过 %d 条 · 门槛4 不过 %d 条 · 门槛5 不过 %d 条"
+        % (len(hist_rows), len(g1f), len(g3f), len(g4f), len(g5f)))
     out("")
-    if not fails:
-        out("（无：四道机器门槛全过，剩下只有门槛2「删了会变差」需人判）")
+
+    if not hist_fails:
+        out("  （无：历史条目四道机器门槛全过，剩下只有门槛2「删了会变差」需人判）")
         out("")
     if g1f:
-        out("**门槛1 出处（%d 条）** —— 改行号对齐引文，或删掉对不上的引文；"
+        out("  门槛1 出处（%d 条）—— 改行号对齐引文，或删掉对不上的引文；"
             "未备份的补 skills/ 备份或改指已备份文件" % len(g1f))
         for r in g1f:
             bad = [c for c in r["cites"] if c["status"] in GATE1_FAIL or c["over"]]
@@ -1335,61 +1900,56 @@ def lint_ruleset(rs_dir):
                     seen = (c["actual"] or "").strip()[:30] or "（空行）"
                     tail = ("实际在第 %d 行：%s" % (c["where"], seen) if c["where"]
                             else "该行已无此句：%s" % seen)
-                    out("  %-22s %s → 漂移；%s" % (r["id"], tgt, tail))
+                    out("    %-22s %s → 漂移；%s" % (r["id"], tgt, tail))
                 elif c["status"] == "missing":
-                    out("  %-22s %s → 未备份（skills/ 下找不到，出处无法核对）" % (r["id"], tgt))
+                    out("    %-22s %s → 未备份（skills/ 下找不到，出处无法核对）" % (r["id"], tgt))
                 else:
-                    out("  %-22s %s → 不可解析（没有 `文件:行号`，无法核对）"
+                    out("    %-22s %s → 不可解析（没有 `文件:行号`，无法核对）"
                         % (r["id"], (c["path"] or "（空）")[:40]))
         out("")
     if g3f:
-        out("**门槛3 非操作约束（%d 条）** —— 判据若在讲人怎么动手，整条剔除（§9.2 第 3 条）" % len(g3f))
+        out("  门槛3 非操作约束（%d 条）—— 判据若在讲人怎么动手，整条剔除（§9.2 第 3 条）" % len(g3f))
         for r in g3f:
             hit = [i for i in r["issues"] if "操作词" in i]
-            out("  %-22s %s" % (r["id"], hit[0] if hit else ""))
+            out("    %-22s %s" % (r["id"], hit[0] if hit else ""))
         out("")
     if g4f:
-        out("**门槛4 可判可归层（%d 条）** —— 层名须 L1–L8；ask 要有「有/无」可判的问法，"
+        out("  门槛4 可判可归层（%d 条）—— 层名须 L1–L8；ask 要有「有/无」可判的问法，"
             "陈述式清单补一个「有没有／是否」即可，或人工确认清单式可判后放行" % len(g4f))
         for r in g4f:
             hit = [i for i in r["issues"] if "层名" in i or "判定词" in i]
-            out("  %-22s %s" % (r["id"], hit[0] if hit else ""))
+            out("    %-22s %s" % (r["id"], hit[0] if hit else ""))
         out("")
     if g5f:
-        out("**门槛5 有改法（%d 条：漏填 %d ／ 空话 %d）** —— fail_hint 必须写得出「把 X 改成 Y」"
+        out("  门槛5 有改法（%d 条：漏填 %d ／ 空话 %d）—— fail_hint 必须写得出「把 X 改成 Y」"
             % (len(g5f), len(miss_hint), len(empty_hint)))
         for r in miss_hint:
-            out("  %-22s 漏填 → 补一行 fail_hint：「<现在写成什么> → 改成 <该写成什么>」" % r["id"])
+            out("    %-22s 漏填 → 补一行 fail_hint：「<现在写成什么> → 改成 <该写成什么>」" % r["id"])
         for r in empty_hint:
-            out("  %-22s 空话 → 换成可执行改法（现在：%s）"
+            out("    %-22s 空话 → 换成可执行改法（现在：%s）"
                 % (r["id"], cell([i for i in r["issues"] if "空话" in i][:1], 30)))
         out("")
 
-    # ── 统计
+    # ── 统计（全集）
     out("总 %d 条：门槛1 不过 %d 条 · 门槛3 不过 %d 条 · 门槛4 不过 %d 条 · 门槛5 不过 %d 条"
-        % (len(rows), len(g1f), len(g3f), len(g4f), len(g5f)))
-    comp = []
-    for k in ("drift", "unparsable", "missing"):
-        n = sum(1 for r in rows if any(c["status"] == k for c in r["cites"]))
-        if n:
-            comp.append("%s %d 条" % (CITE_STATUS_ZH[k], n))
-    out("其中：缺 fail_hint %d 条 / 空话 fail_hint %d 条 / 漂移 %d 处（涉及 %d 条）"
-        % (len(miss_hint), len(empty_hint), n_drift_cite, drift_items))
-    n_weak = len([r for r in rows if r["g4kind"].startswith("弱")])
-    n_hard = len([r for r in rows if r["g4kind"] == "硬"])
-    out("      门槛4 判定词：硬判定词 %d 条 · 仅靠问句语气（吗／？／几个）通过 %d 条"
-        % (n_hard, n_weak))
-    if comp:
-        out("      门槛1 不过的构成：%s" % " · ".join(comp))
-    out("      （口径：漂移／不可解析／未备份任何一处都判门槛1 不过；"
-        "若只认漂移+不可解析，则 %d 条）"
-        % len([r for r in rows if any(c["status"] in ("drift", "unparsable") for c in r["cites"])]))
-    ok_n = len(rows) - len(fails)
-    if not fails:
-        out("结论：可入库（仅人工门槛2待判）")
+        % (len(rows),
+           len([r for r in rows if not r["g1"]]), len([r for r in rows if not r["g3"]]),
+           len([r for r in rows if not r["g4"]]), len([r for r in rows if not r["g5"]])))
+    ok_n = len(rows) - len([r for r in rows if _is_fail(r)])
+    if only:
+        if scope_fails:
+            out("结论：本次待写入 %d 条中 %d 条未过门槛，不可入库（exit 7）；历史欠账不阻。"
+                % (len(scope_rows), len(scope_fails)))
+            return 7
+        out("结论：本次待写入 %d 条全过门槛，可入库（另需人判门槛2）；历史欠账不阻写入。"
+            % len(scope_rows))
         return 0
-    out("结论：不可入库（共 %d 条未过；机器门槛已过 %d 条，待补后重跑）" % (len(fails), ok_n))
-    return 7
+    if hist_fails:
+        out("结论：不可入库（共 %d 条未过；机器门槛已过 %d 条，待补后重跑）"
+            % (len(hist_fails), ok_n))
+        return 7
+    out("结论：可入库（仅人工门槛2待判）")
+    return 0
 
 
 # ---------------------------------------------------------------- apply
@@ -1464,23 +2024,86 @@ def collect_ids(rs_dir):
     return live, retired
 
 
+FRAG_COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
+FRAG_FENCE_RE = re.compile(r"^[ \t]*```[^\n]*\n(.*?)^[ \t]*```[ \t]*$", re.S | re.M)
+
+
+def unwrap_fragment(text):
+    """删 HTML 注释块 + 处理 markdown 围栏。
+
+    返回 (正文, 备注)。三种情形：
+      · 无围栏 → 原样返回（只删了注释）；
+      · 全文被单个围栏包住 → 剥围栏，只留内部；
+      · 夹多段围栏（栏外有别的文字）→ 各段内部全部抽出，返回列表，由调用方逐段解析后拼成一个 list。
+    """
+    notes = []
+    body = FRAG_COMMENT_RE.sub("", text or "")
+    if "```" not in body:
+        return body, notes
+    chunks = FRAG_FENCE_RE.findall(body)
+    outside = FRAG_FENCE_RE.sub("", body).strip()
+    if not chunks:
+        notes.append("有未闭合的 ``` 围栏（没找到配对闭栏），按原文试解析")
+        return body, notes
+    if len(chunks) == 1 and not outside:
+        notes.append("已剥外层 markdown 围栏")
+        return chunks[0], notes
+    notes.append("夹 %d 段围栏（栏外 %d 字文字已忽略），逐段解析后拼成一个列表"
+                 % (len(chunks), len(outside)))
+    return chunks, notes
+
+
 def load_fragment(path):
-    """读片段 → (条目列表, 备注)。列表或含 items: 的映射都认。"""
+    """读片段 → (条目列表, 备注)。
+
+    先剥包裹（注释／单围栏／多段围栏），再 yaml.safe_load；列表或含 items: 的映射都认。
+    """
     if not os.path.isfile(path):
         die_bad_arg("片段文件不存在：%s" % path)
-    try:
-        doc = yaml.safe_load(read_text(path))
-    except Exception as e:
-        print("【片段格式错】%s 不是合法 yaml：%s" % (rel(path), e))
+    body, notes = unwrap_fragment(read_text(path))
+    chunks = body if isinstance(body, list) else [body]
+
+    docs = []
+    for i, chunk in enumerate(chunks, 1):
+        where = "" if len(chunks) == 1 else "第 %d 段围栏 " % i
+        try:
+            docs.append(yaml.safe_load(chunk))
+            continue
+        except Exception as e:
+            first_err = e
+        # 回退：t02 要求 yaml 清单之后再追加 `## 未过门槛的候选` 等 markdown 节，
+        # 整份交给 yaml 必然解析失败（`##` 被当注释，后面的表格行就炸）。按第一个
+        # markdown 标题截断只解析 YAML 段；仍失败才报错。
+        m = re.search(r"^#{2,4}[ \t]+\S.*$", chunk, re.M)
+        if m and m.start() > 0:
+            head = chunk[:m.start()]
+            try:
+                doc = yaml.safe_load(head)
+            except Exception:
+                doc = None
+            else:
+                docs.append(doc)
+                notes.append("已截断 YAML 之后的 markdown 附加节（原第 %d 行起）"
+                             % (head.count("\n") + 1))
+                continue
+        print("【片段格式错】%s %s不是合法 yaml：%s" % (rel(path), where, first_err))
         sys.exit(9)
-    note = ""
-    if isinstance(doc, dict) and isinstance(doc.get("items"), list):
-        return doc["items"], "片段是含 items: 的映射，只取 items 列表"
-    if isinstance(doc, list):
-        return doc, note
-    print("【片段格式错】%s 顶层必须是 yaml 列表（或含 items: 的映射），实际是 %s"
-          % (rel(path), type(doc).__name__))
-    sys.exit(9)
+
+    frag = []
+    for doc in docs:
+        if doc is None:
+            continue
+        if isinstance(doc, dict) and isinstance(doc.get("items"), list):
+            frag.extend(doc["items"])
+            notes.append("片段是含 items: 的映射，只取 items 列表")
+            continue
+        if isinstance(doc, list):
+            frag.extend(doc)
+            continue
+        print("【片段格式错】%s 顶层必须是 yaml 列表（或含 items: 的映射），实际是 %s"
+              % (rel(path), type(doc).__name__))
+        sys.exit(9)
+    return frag, "；".join(notes)
 
 
 def validate_item(it, layer_files):
@@ -1599,8 +2222,120 @@ def count_live(rs_dir):
     return len(live)
 
 
+VERDICT_ACCEPT = "收"
+
+
+def load_verdict(path):
+    """解析 t04 复核表（`| # | id | … | 结论 | 理由 |`）→ ({id: {verdict, accept, reason}}, [id 顺序])。
+
+    只认「结论」列：值恰为 `收` 才算收，其余（`不收`／空）一律不收。
+    找不到含「id」「结论」的表 → 参数错 exit 2（表格式不符，不能默默当 0 条收）。
+    """
+    if not os.path.isfile(path):
+        die_bad_arg("复核表不存在：%s" % path)
+    lines = read_lines(path)
+    t = find_table(parse_tables(lines), ["id", "结论"])
+    if not t:
+        die_bad_arg("%s 里找不到含「id」「结论」的表（t04 复核表格式）" % rel(path))
+    assert t is not None
+    ci, cv, cr = col(t, "id"), col(t, "结论"), col(t, "理由")
+    out_map, order = {}, []
+    for _ln, cells in t["rows"]:
+        if len(cells) <= max(ci, cv):
+            continue
+        ident = cells[ci].strip().strip("`").strip()
+        if not ident or ident == "id":
+            continue
+        verdict = cells[cv].strip() if cv < len(cells) else ""
+        reason = cells[cr].strip() if 0 <= cr < len(cells) else ""
+        if ident not in out_map:
+            order.append(ident)
+        out_map[ident] = {"verdict": verdict, "accept": verdict == VERDICT_ACCEPT,
+                          "reason": reason}
+    if not out_map:
+        die_bad_arg("%s 的复核表没有数据行" % rel(path))
+
+    # 页脚汇总校验（不阻断）：文件里若写 `收 X ／ 不收 Y`，与表格行数比对，不符打印提示、以表格为准
+    n_acc = sum(1 for v in out_map.values() if v["accept"])
+    n_rej = sum(1 for v in out_map.values() if v["verdict"] == "不收")
+    for ln in lines:
+        fm = re.search(r"收\s*(\d+)\s*[／/]\s*不收\s*(\d+)", ln)
+        if not fm:
+            continue
+        fx, fy = int(fm.group(1)), int(fm.group(2))
+        if (fx, fy) != (n_acc, n_rej):
+            print("【页脚不符】页脚 %d/%d，表格 %d/%d；以表格为准" % (fx, fy, n_acc, n_rej))
+        break
+    return out_map, order
+
+
+def apply_write_gate(frag, live_ids):
+    """apply 写前自检：对本次将写入的每一条跑门槛 1/3/4/5 + 目标集重复 id。
+
+    复用 lint 的同一套判据（scan_source / gate1 / gate3 / gate4 / gate5），不另写一份。
+    只看本次批次——集里的历史欠账不在此列（那是 §9.5 的「历史欠账不阻写入」）。
+    → [(id, 标签, 原因)]；空列表＝全过。
+    """
+    fails = []
+    live = set(live_ids or [])
+    for n, it in enumerate(frag, 1):
+        if not isinstance(it, dict):
+            continue
+        ident = str(it.get("id") or "").strip() or "#%d" % n
+        src = str(it.get("source") or "").strip()
+        cites = scan_source(src)[0] if src else [dict(CITE_EMPTY)]
+        g1, why1 = gate1(cites)
+        g3, why3 = gate3(it)
+        g4, why4, _k4 = gate4(it)
+        g5, why5, _k5 = gate5(it)
+        if not g1:
+            fails.append((ident, "门槛1", why1 or "出处不过"))
+        if g3 is False:
+            fails.append((ident, "门槛3", why3 or "命中操作词"))
+        if not g4:
+            fails.append((ident, "门槛4", why4 or "layer/ask 不可判"))
+        if not g5:
+            fails.append((ident, "门槛5", why5 or "fail_hint 不过"))
+        if ident in live:
+            fails.append((ident, "重复", "id 已存在于目标集活条目，拒绝重复写入"))
+    return fails
+
+
 def cmd_apply(a):
+    if not getattr(a, "verdict", None):
+        print("【未复核】本次未提供 --verdict，未经 AI 复核直接入库，不推荐。")
+
     frag, _note = load_fragment(a.fragment)
+
+    if getattr(a, "verdict", None):
+        vmap, _vorder = load_verdict(a.verdict)
+        total_reviewed = len(vmap)
+        n_accept = sum(1 for v in vmap.values() if v["accept"])
+        # 防盖章：全通过且量够大，只提示、不阻断
+        if total_reviewed > 20 and n_accept == total_reviewed:
+            print("【疑似盖章】复核 100%% 通过且共 %d 条，请人抽检 3 条；如确认真实可忽略。"
+                  % total_reviewed)
+        kept, dropped = [], []
+        for it in frag:
+            ident = str((it or {}).get("id") or "").strip() if isinstance(it, dict) else ""
+            hit = vmap.get(ident)
+            if hit and hit["accept"]:
+                kept.append(it)
+            else:
+                reason = (hit or {}).get("reason", "") or ("复核表未列此 id" if not hit else "—")
+                dropped.append((ident or "?", reason))
+        print("== 复核（--verdict）==")
+        print("复核表：%s（%d 条，收 %d ／ 不收 %d）"
+              % (rel(a.verdict), total_reviewed, n_accept, total_reviewed - n_accept))
+        if dropped:
+            print("不收（不写入）：%d 条" % len(dropped))
+            for ident, reason in dropped:
+                print("  %s · %s" % (ident, reason))
+        frag = kept
+        if not frag:
+            print("【全部不收】复核表里没有一条 `收`，不写入任何文件（exit 9）。")
+            return 9
+
     rs_dir = resolve_ruleset_dir(a.ruleset)
     layer_files = layer_files_dict(rs_dir)
     live_ids, retired_ids = collect_ids(rs_dir)
@@ -1609,6 +2344,17 @@ def cmd_apply(a):
     if not frag:
         print("【片段为空】%s 里没有条目" % rel(a.fragment))
         return 9
+
+    # ── 写前自检（只卡本次将写入的条）：门槛1/3/4/5 + 目标集重复 id
+    #    任一条不过 → exit 7 拒写，逐条打印 `id · 门槛N · 原因`；全过才往下走。
+    gate_fails = apply_write_gate(frag, live_ids)
+    if gate_fails:
+        print("\n== 写前自检（本次 %d 条）==" % len(frag))
+        print("【写前自检不过】%d 处，拒绝写入（exit 7）" % len(gate_fails))
+        for ident, label, why in gate_fails:
+            print("  %s · %s · %s" % (ident, label, why))
+        return 7
+    print("写前自检：本次 %d 条全过门槛1/3/4/5（目标集无重名）。" % len(frag))
 
     # id 撞名：先按片段里出现的 id 排改名（与目标集现有含退役、片内重复都算），
     # 再逐条校验——这样即使某条还有别的错，改名前后也会照样列出来，不因报错被吞掉。
@@ -1764,6 +2510,437 @@ def cmd_apply(a):
     return 0
 
 
+# ---------------------------------------------------------------- replace
+# 覆盖即替换（2026-12-07 四档口径）：只处理「判定=包含 且 方向=旧⊃新」的对。
+# 被含旧条退役的前提：它的每一个 ask 分项都找到接手新条；缺一项就阻塞、不退役。
+# 脚本只做机械核验（拆项、按理由点名/文本比对接手、写退役补丁）；
+# 「哪条新条接哪一项」的语义结论来自裁决理由，脚本不代判。
+
+CIRC_NUMS = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
+DIR_OLD_NEW = "旧⊃新"
+DIR_NEW_OLD = "新⊃旧"
+TAKEOVER_WORDS = ("接手", "接住", "承担", "覆盖")
+NON_TAKEOVER_WORDS = ("未接手", "不接手", "没接手", "未覆盖", "无接手", "无人接手")
+CHECK_WORDS = ("检查", "核对", "方向")
+ITEM_TAKEOVER_MIN = 0.35
+
+
+def detect_direction(reason):
+    """从理由里认方向：`旧⊃新` / `新⊃旧` 优先；没有箭头才按「旧条包含…」句式认。"""
+    s = reason or ""
+    if DIR_OLD_NEW in s and DIR_NEW_OLD in s:
+        return ("old_sup_new" if s.index(DIR_OLD_NEW) < s.index(DIR_NEW_OLD)
+                else "new_sup_old")
+    if DIR_OLD_NEW in s:
+        return "old_sup_new"
+    if DIR_NEW_OLD in s:
+        return "new_sup_old"
+    old_sup = bool(re.search(r"旧(?:条|判据)?[^。；\n]{0,30}(?:包含|含住|含|覆盖)", s))
+    new_sup = bool(re.search(r"新(?:条|条款)?[^。；\n]{0,30}(?:包含|含住|含|覆盖)", s))
+    if old_sup and not new_sup:
+        return "old_sup_new"
+    if new_sup and not old_sup:
+        return "new_sup_old"
+    return ""
+
+
+def _split_ask_sentences(seg):
+    return [p.strip() for p in re.split(r"[。；;\n]+", seg) if p.strip()]
+
+
+def split_ask_items(ask):
+    """把一条 ask 拆成分项 → [(label, text)]。
+
+    优先 ①…②… 编号；没有编号再看 bullet（·／•／-／*）；再没有按分号/句号切。
+    编号项里，分号句若只是过程说明（「逐层判有／无」）并入前项；
+    带「检查／核对／方向」的附加句单列成项（例：style_five_layers 的「并检查方向有没有写反」）。
+    """
+    text = (ask or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not text:
+        return []
+    m = re.match(r'^(["\'])(.*)\1$', text, re.S)
+    if m:
+        text = m.group(2).strip()
+    pos = [(i, ch) for i, ch in enumerate(text) if ch in CIRC_NUMS]
+    if pos:
+        items = []
+        for k, (i, ch) in enumerate(pos):
+            end = pos[k + 1][0] if k + 1 < len(pos) else len(text)
+            pieces = []
+            for s in _split_ask_sentences(text[i + 1:end]):
+                if not pieces:
+                    pieces.append(s)
+                elif s.startswith("（") or s.startswith("("):
+                    pieces[-1] += " " + s
+                elif any(w in s for w in CHECK_WORDS):
+                    pieces.append(s)
+                else:
+                    pieces[-1] += "。" + s
+            for n, p in enumerate(pieces):
+                items.append((ch if n == 0 else "%s·%d" % (ch, n + 1), p))
+        return items
+    bullets = re.findall(r"(?:^|\n)\s*[·•\-\*]\s*([^\n]+)", text)
+    if len(bullets) >= 2:
+        return [("·%d" % (i + 1), b.strip()) for i, b in enumerate(bullets)]
+    sents = _split_ask_sentences(text)
+    if len(sents) >= 2:
+        return [("句%d" % (i + 1), s) for i, s in enumerate(sents)]
+    return [("全文", text)]
+
+
+def _strip_non_takeover(reason):
+    """去掉理由里「未接手／不接手…」的整句，避免把被拒的项误认成接手。"""
+    return re.sub(r"[^。；\n]*?(?:未接手|不接手|没接手|未覆盖|无接手|无人接手)[^。；\n]*",
+                  "", reason or "")
+
+
+NEG_TAKEOVER_WORDS = ("未接手", "不接手", "没接手", "未覆盖", "无接手", "不计",
+                      "不算", "相反", "含而不接手")
+
+
+def _explicit_item_taken(label, body, row):
+    ch = label[:1]
+    if ch not in CIRC_NUMS:
+        return False
+    is_sub = "·" in label
+    for seg in re.split(r"[。；\n]", _strip_non_takeover(row["reason"])):
+        if ch in seg and any(w in seg for w in TAKEOVER_WORDS):
+            if any(w in seg for w in NEG_TAKEOVER_WORDS):
+                continue
+            if not is_sub:
+                return True
+            probe = cjk(body)[:6]
+            if probe and probe in seg:
+                return True
+    return False
+
+
+def item_taken_by(item, rows, new_asks):
+    """某一旧分项是否被某条新条接手 → row 或 None。理由点名优先，文本比对兜底。"""
+    for row in rows:
+        if _explicit_item_taken(item[0], item[1], row):
+            return row
+    for row in rows:
+        reason = row["reason"] or ""
+        if any(w in reason for w in TAKEOVER_WORDS + NON_TAKEOVER_WORDS):
+            continue  # 理由已显式给了接手/未接手清单，不再用文本比对
+        ask = new_asks.get(row["new"], "")
+        if not ask:
+            continue
+        ib, nb = bigrams(item[1]), bigrams(ask)
+        if ib and nb and len(ib & nb) / float(len(ib)) >= ITEM_TAKEOVER_MIN:
+            return row
+    return None
+
+
+def find_item_block(rs_dir, old_id):
+    """→ (path, lines, start, end)；end 指向下一个顶层条目/retired:/顶层键。"""
+    pat = re.compile(r"^- id:\s*%s\s*$" % re.escape(old_id))
+    for path in sorted(glob.glob(os.path.join(rs_dir, "L*", "*.yaml"))):
+        lines = read_text_raw(path).splitlines()
+        start = None
+        for i, ln in enumerate(lines):
+            if pat.match(ln):
+                start = i
+                break
+        if start is None:
+            continue
+        end = len(lines)
+        for j in range(start + 1, len(lines)):
+            ln = lines[j]
+            if ln.startswith("- id:") or ln.startswith("retired:") or re.match(r"^[a-z_]+:", ln):
+                end = j
+                break
+        return path, lines, start, end
+    return None
+
+
+def _retired_end(lines):
+    ridx = None
+    for i, ln in enumerate(lines):
+        if ln.startswith("retired:"):
+            ridx = i
+            break
+    if ridx is None:
+        return None
+    end = ridx + 1
+    i = ridx + 1
+    while i < len(lines):
+        ln = lines[i]
+        if not ln.strip():
+            i += 1
+            continue
+        if ln.startswith("- id:") or ln[:1].isspace():
+            end = i + 1
+            i += 1
+            continue
+        break
+    return end
+
+
+def build_retire_patch(rs_dir, old_id, takers):
+    """生成退役补丁 → (plan dict, err)。plan: path/text/block/start/end/takers。"""
+    hit = find_item_block(rs_dir, old_id)
+    if not hit:
+        return None, "找不到旧条 %s 的 yaml 块" % old_id
+    path, lines, start, end = hit
+    block = list(lines[start:end]) + [
+        "  reason: 被 %s 替换" % "、".join(takers),
+        "  replaced_by: [%s]" % ", ".join(takers),
+    ]
+    new_lines = list(lines[:start]) + list(lines[end:])
+    cleaned = []
+    for ln in new_lines:   # 删除后可能留下连续空行，压成一空行
+        if not ln.strip() and cleaned and not cleaned[-1].strip():
+            continue
+        cleaned.append(ln)
+    new_lines = cleaned
+    ins = _retired_end(new_lines)
+    if ins is None:
+        while new_lines and not new_lines[-1].strip():
+            new_lines.pop()
+        new_lines = new_lines + ["", "retired:"] + block
+    else:
+        new_lines = new_lines[:ins] + block + new_lines[ins:]
+    nl = "\r\n" if "\r\n" in read_text_raw(path) else "\n"
+    text = nl.join(new_lines)
+    if text and not text.endswith(nl):
+        text += nl
+    return {"path": path, "text": text, "block": block,
+            "start": start + 1, "end": end, "takers": takers}, ""
+
+
+def validate_retire(text, old_id, takers):
+    try:
+        doc = yaml.safe_load(text) or {}
+    except Exception as e:
+        return "退役补丁写完后 yaml 不能解析：%s" % e
+    live = [str(x.get("id")) for x in (doc.get("items") or [])]
+    retired = [x for x in (doc.get("retired") or []) if str(x.get("id")) == old_id]
+    if old_id in live:
+        return "旧条仍在 items 里"
+    if not retired:
+        return "retired: 块里找不到 %s" % old_id
+    got = retired[0].get("replaced_by") or []
+    if list(got) != list(takers):
+        return "replaced_by 与接手新条不一致：%s vs %s" % (got, takers)
+    return ""
+
+
+def cmd_replace(a):
+    path = a.table
+    if not os.path.isfile(path):
+        die_not_found("裁决表不存在：%s" % path)
+    t = find_table(parse_tables(read_lines(path)), ["新条款 id", "旧判据 id"])
+    if not t:
+        die_bad_arg("%s 里找不到含「新条款 id」「旧判据 id」的表" % rel(path))
+    assert t is not None
+    cn, co, cv = col(t, "新条款 id"), col(t, "旧判据 id"), col(t, "判定")
+    cr, ca, cd = col(t, "理由"), col(t, "处置"), col(t, "方向")
+    if cv < 0:
+        die_bad_arg("裁决表缺「判定」列：%s" % rel(path))
+    if cr < 0:
+        die_bad_arg("裁决表缺「理由」列（接手核验要读理由里点名的项）")
+
+    rows = []
+    for lineno, cells in t["rows"]:
+        if len(cells) <= max(cn, co):
+            continue
+        nid, oid = cells[cn].strip(), cells[co].strip()
+        if not nid or not oid:
+            continue
+        rows.append({
+            "new": nid, "old": oid,
+            "verdict": norm_verdict(cells[cv] if cv < len(cells) else ""),
+            "reason": cells[cr].strip() if cr < len(cells) else "",
+            "action": norm_action(cells[ca] if 0 <= ca < len(cells) else "") if ca >= 0 else "",
+            "direction": cells[cd].strip() if 0 <= cd < len(cells) else "",
+            "line": lineno,
+        })
+
+    rs_dir = resolve_ruleset_dir(a.ruleset)
+    rules = load_ruleset(rs_dir)
+    by_id = {r["id"]: r for r in rules}
+    new_asks = {r["id"]: r.get("ask", "") for r in rules}
+
+    pairs, skipped = [], []
+    for r in rows:
+        if r["verdict"] != "包含":
+            continue
+        d_raw = r["direction"]
+        if d_raw:
+            d = "old_sup_new" if DIR_OLD_NEW in d_raw else (
+                "new_sup_old" if DIR_NEW_OLD in d_raw else "")
+        else:
+            d = detect_direction(r["reason"])
+        if not d:
+            skipped.append((r, "理由未写明谁含谁（需要 `旧⊃新`／`新⊃旧`）"))
+            continue
+        if d != "old_sup_new":
+            skipped.append((r, "方向不是 旧⊃新（%s）" % (
+                "新⊃旧" if d == "new_sup_old" else d)))
+            continue
+        pairs.append(r)
+
+    out("规则集：%s" % rel(rs_dir))
+    out("裁决表：%s（判定=包含：%d 行；其中 旧⊃新：%d 行）" % (
+        rel(path), sum(1 for r in rows if r["verdict"] == "包含"), len(pairs)))
+    for r, why in skipped:
+        out("  【跳过】第 %d 行 %s ↔ %s：%s" % (r["line"], r["new"], r["old"], why))
+    if not pairs:
+        out("结论：没有「判定=包含 且 旧⊃新」的对，无需生成退役补丁。")
+        return 0
+
+    old_order, by_old = [], {}
+    for r in pairs:
+        if r["old"] not in by_old:
+            old_order.append(r["old"])
+            by_old[r["old"]] = []
+        by_old[r["old"]].append(r)
+
+    plans, blockers, errors = [], [], []
+    for old in old_order:
+        rows_for_old = by_old[old]
+        new_ids = []
+        for r in rows_for_old:
+            if r["new"] not in new_ids:
+                new_ids.append(r["new"])
+        out("")
+        out("== 旧条 %s ==" % old)
+        item = by_id.get(old)
+        if not item:
+            out("  【跳过】旧条不在规则集 %s 里（已退役或 id 拼错）" % rel(rs_dir))
+            errors.append((old, "旧条不在规则集里"))
+            continue
+        items = split_ask_items(item.get("ask", ""))
+        out("  候选取手新条（%d 条）：%s" % (len(new_ids), "、".join(new_ids)))
+        out("  拆项：%d 项" % len(items))
+        takers, blocked = [], []
+        for label, body in items:
+            row = item_taken_by((label, body), rows_for_old, new_asks)
+            short = body if len(body) <= 60 else body[:57] + "…"
+            if row:
+                if row["new"] not in takers:
+                    takers.append(row["new"])
+                out("    接手 %s「%s」 → %s（第 %d 行）"
+                    % (label, short, row["new"], row["line"]))
+            else:
+                blocked.append((label, body))
+                out("    ✗ 无接手 %s「%s」" % (label, short))
+        out("  接手新条 %d 条：%s" % (len(takers), "、".join(takers) or "无"))
+        plan, err = build_retire_patch(rs_dir, old, takers)
+        if not plan:
+            out("  【内部错】%s" % err)
+            errors.append((old, err))
+            continue
+        if blocked:
+            out("  【阻塞】缺 %d 项接手，本旧条不退役：" % len(blocked))
+            for label, body in blocked:
+                out("    - %s「%s」" % (label, body))
+            blockers.append((old, blocked))
+            plans.append((plan, True))     # 仅草案：给人看会怎么移，不落盘
+            continue
+        err = validate_retire(plan["text"], old, takers)
+        if err:
+            out("  【内部错】%s" % err)
+            errors.append((old, err))
+            continue
+        out("  【可退役】全部 %d 项均有接手。" % len(items))
+        plans.append((plan, False))
+
+    if plans:
+        verb = "干跑（不落盘）" if a.dry_run else "实写"
+        out("")
+        out("== 退役补丁（%s）==" % verb)
+        for plan, draft in plans:
+            tag = "草案·被阻塞（不落盘）" if draft else "补丁"
+            out("")
+            out("--- %s  [%s] 删除 items 第 %d–%d 行，追加到 retired: 末尾 ---"
+                % (rel(plan["path"]), tag, plan["start"], plan["end"]))
+            for ln in plan["block"]:
+                out("  + %s" % ln)
+
+    out("")
+    if blockers:
+        out("== 阻塞清单 ==")
+        for old, blocked in blockers:
+            out("  %s：缺 %d 项" % (old, len(blocked)))
+            for label, body in blocked:
+                out("    - %s「%s」" % (label, body))
+    if errors:
+        out("== 错误 ==")
+        for old, err in errors:
+            out("  %s：%s" % (old, err))
+
+    if blockers:
+        out("结论：不许退役（%d 条旧条有未被接手的项）；其余全部接手的旧条方可按补丁退役。"
+            % len(blockers))
+    elif errors:
+        out("结论：有错误，未生成完整补丁；先修错误。")
+    else:
+        out("结论：全部接手，可退役 %d 条旧条。" % len(plans))
+
+    if a.dry_run:
+        out("[干跑] 未修改任何文件；确认无误后去掉 --dry-run 落盘。")
+        return 4 if blockers else (9 if errors else 0)
+
+    real = [(p, d) for p, d in plans if not d]
+    if not real:
+        out("没有可落盘的退役补丁（全部被阻塞）。")
+        return 4 if blockers else 9
+
+    ts = time.strftime("%Y%m%d_%H%M%S")
+    backups = []
+    os.makedirs(OUT_DIR, exist_ok=True)
+    for plan, _d in real:
+        bak = os.path.join(OUT_DIR, "_replace_bak_%s_%s"
+                           % (ts, re.sub(r"[\\/]", "_", rel(plan["path"]))))
+        shutil.copyfile(plan["path"], bak)
+        backups.append((plan["path"], bak))
+        with open(plan["path"], "w", encoding="utf-8", newline="") as f:
+            f.write(plan["text"])
+    out("")
+    out("备份：%s" % "、".join(rel(b) for _p, b in backups))
+
+    def rollback(reason, code):
+        for path_, bak in backups:
+            shutil.copyfile(bak, path_)
+        print("\n【失败】%s —— 已从备份回滚 %d 个层文件" % (reason, len(backups)))
+        rc = subprocess.run([sys.executable, "build_packs.py", "--ruleset", rs_dir],
+                            cwd=ROOT, capture_output=True, text=True,
+                            encoding="utf-8", errors="replace")
+        print("  回滚后重建 packs：exit %d" % rc.returncode)
+        if rc.returncode != 0:
+            print((rc.stdout or "") + (rc.stderr or ""))
+        return code
+
+    bp = subprocess.run([sys.executable, "build_packs.py", "--ruleset", rs_dir],
+                        cwd=ROOT, capture_output=True, text=True,
+                        encoding="utf-8", errors="replace")
+    print("\nbuild_packs --ruleset %s → exit %d" % (rel(rs_dir), bp.returncode))
+    if bp.returncode != 0:
+        print((bp.stdout or "") + (bp.stderr or ""))
+        return rollback("build_packs 失败", 10)
+
+    sc = subprocess.run([sys.executable, "selfcheck.py"], cwd=ROOT,
+                        capture_output=True, text=True,
+                        encoding="utf-8", errors="replace")
+    print("selfcheck.py → exit %d" % sc.returncode)
+    if sc.returncode != 0:
+        tail = "\n".join((sc.stdout or "").strip().splitlines()[-12:])
+        print(tail)
+        print("  注：selfcheck 断言的是**默认集**基线；写默认集本身会顶到这条基线，"
+              "正确用法是先 cp 一份新集再 replace。")
+        return rollback("selfcheck 未通过", 10)
+
+    out("")
+    out("== 完成 ==")
+    out("退役 %d 条旧判据：" % len(real))
+    for plan, _d in real:
+        out("  %s → retired:（被 %s 替换）" % (rel(plan["path"]), "、".join(plan["takers"])))
+    return 4 if blockers else 0
+
+
 # ---------------------------------------------------------------- ai（需求单 → 模型 → 落盘）
 
 # 单次交给模型的字符上限。judge.py 里 MAX_FILE_CHARS=200000 是判据包的硬上限，
@@ -1775,6 +2952,39 @@ AI_DEFAULT_REASONING = "medium"      # low 在判据包的实测里全面劣于 
 # 需求单必须自带的作答格式声明：没有它，模型只能自由发挥，落盘结果没法交 apply
 AI_FORMAT_MARKS = ("## 输出格式", "yaml 片段")
 AI_NEXT_STEP = "【下一步】结果需人审；确认后转成 yaml 片段交 apply（--dry-run 先看）。"
+
+# 形态闸：模型返回「工具调用原文 / 空壳 / 与需求单要求的形态一个都不沾」时，答案不得落盘。
+# 只拦「明显不是答案」的情形，不判内容对错（那是人审与 lint/apply 的事）。
+AI_SHAPE_TOOL_MARKS = ("<｜｜DSML｜｜", "invoke name=", "<function_calls", "antml:invoke")
+AI_SHAPE_MIN_CHARS = 50
+AI_SHAPE_GATE_LINE = "【形态闸】模型返回了工具调用而非答案；需求单必须自带正文，模型不应去读文件。"
+
+
+def ai_shape_fail(answer, req_text):
+    """落盘前判形态：命中返回失败原因，否则返回 None。
+
+    四条（按任务口径逐字实现）：
+      1 含工具调用标记（DeepSeek DSML / invoke name= / function_calls / antml:invoke）
+      2 去空白后不足 50 字
+      3 需求单要 yaml（`yaml 片段` 或 `- id:`）但回答既无 `id:` 也无 `yaml`
+      4 需求单要节分类（含 `写法` 与 `分类`）但回答既无 `写法` 也无 `操作`
+    """
+    ans = answer or ""
+    for mk in AI_SHAPE_TOOL_MARKS:
+        if mk in ans:
+            return "含工具调用标记「%s」" % mk
+    tight = len(re.sub(r"\s+", "", ans))
+    if tight < AI_SHAPE_MIN_CHARS:
+        return "去空白后仅 %d 字（下限 %d）" % (tight, AI_SHAPE_MIN_CHARS)
+    asks_yaml = ("yaml 片段" in req_text) or ("严格按 yaml" in req_text)
+    asks_table = ("严格按表" in req_text) or ("| 结论 |" in req_text) or ("| # | id |" in req_text)
+    if asks_yaml or (("- id:" in req_text) and not asks_table):
+        if "id:" not in ans and "yaml" not in ans:
+            return "需求单要求 yaml 片段，回答里既无 `id:` 也无 `yaml`"
+    if ("写法" in req_text and "分类" in req_text):
+        if "写法" not in ans and "操作" not in ans:
+            return "需求单要求逐节分类，回答里既无 `写法` 也无 `操作`"
+    return None
 
 
 def ai_tag(req_path):
@@ -1795,10 +3005,23 @@ def ai_prompt_file(tag):
     return os.path.join(OUT_DIR, "prompt_%s.txt" % tag)
 
 
-def ai_cmd_shape(qpath, reasoning):
+# ai 通道固定追加的开关：--safe-mode 禁插件（否则 judgment-nudge 在 pre_llm_call
+# 把需求单正文当用户判断塞进下一轮上下文，模型会去调 terminal 处理积压，回答变工具调用）。
+# 代价：--safe-mode 隐含 --ignore-user-config，profile 里的默认 model/provider 不再读，
+# hermes 会报「read no profile default: pass --model explicitly」——必须显式点名渠道。
+# 换渠道时用环境变量覆盖，不改代码。
+AI_SAFE_PROVIDER = os.environ.get("PROMPTGATE_AI_PROVIDER") or "deepseek"
+AI_SAFE_MODEL = os.environ.get("PROMPTGATE_AI_MODEL") or "deepseek-flash"
+AI_EXTRA_FLAGS = ["--safe-mode", "--provider", AI_SAFE_PROVIDER, "-m", AI_SAFE_MODEL]
+
+
+def ai_cmd_shape(qpath, reasoning, extra_flags=None):
     """与 judge._call_judge_file 的实际命令行逐字同形（dry-run 用它给人看，不执行）。"""
+    flags = AI_EXTRA_FLAGS if extra_flags is None else extra_flags
     return ("hermes chat --query-file %s --oneshot -Q --format stream-json "
-            "--reasoning %s --skills \"\" -t \"\" --ignore-rules" % (rel(qpath), reasoning))
+            "--reasoning %s --skills \"\" -t \"\" --ignore-rules%s"
+            % (rel(qpath), reasoning,
+               (" " + " ".join(flags)) if flags else ""))
 
 
 def ai_write_err(out_path, reason, elapsed=0.0, usage=None, partial=""):
@@ -1866,6 +3089,7 @@ def cmd_ai(a):
         print("留底：%s（喂给模型的原文，过程件）" % rel(ai_prompt_file(tag)))
         print("将执行（本次不执行）：")
         print("  " + ai_cmd_shape(ai_prompt_file(tag), reasoning))
+        print("  注：末尾 --safe-mode = 禁插件，防 judgment-nudge 把需求单正文当用户判断注入上下文。")
         print("[干跑] 未调用 AI、未写任何文件；确认后去掉 --dry-run 实跑。")
         return 0
 
@@ -1886,7 +3110,8 @@ def cmd_ai(a):
     judge.MAX_FILE_CHARS = max_chars      # 运行期覆盖：只影响本次进程
     judge.OUT_DIR = OUT_DIR               # 过程件落 out/requests/（允许写的目录），别撒到 out/ 根
 
-    answer, usage, elapsed, err = judge._call_judge_file(text, tag, reasoning)
+    answer, usage, elapsed, err = judge._call_judge_file(text, tag, reasoning,
+                                                         extra_flags=AI_EXTRA_FLAGS)
 
     pin = int((usage or {}).get("input_tokens") or 0)
     pout = int((usage or {}).get("output_tokens") or 0)
@@ -1903,6 +3128,15 @@ def cmd_ai(a):
         reason = "空回答（模型返回 0 个非空白字符）"
         print("\n【%s】%s" % (reason, "耗时 %.1f s" % elapsed))
         print("答案文件未写；证据：%s" % rel(ai_write_err(out_path, reason, elapsed, usage)))
+        return 11
+
+    shape_bad = ai_shape_fail(answer, text)
+    if shape_bad:
+        print("\n" + AI_SHAPE_GATE_LINE)
+        print("  命中：%s" % shape_bad)
+        print("耗时 %.1f s；tokens：in %d / out %d / total %d" % (elapsed, pin, pout, tot))
+        print("答案文件未写（不落半截/非答案）；证据：%s"
+              % rel(ai_write_err(out_path, "形态闸：" + shape_bad, elapsed, usage, answer)))
         return 11
 
     header = [
@@ -2000,22 +3234,77 @@ def verdict_fill(path):
     return filled, total
 
 
-def s5_file(label):
-    """裁决表：优先 `<技能>_03_裁决.md`；无前缀的 `_03_裁决.md` 须表头点名本技能才认。
+def s5_result_files(label):
+    """裁决结果（AI 已填好「判定」的答案表）：`<名>_03_裁决结果.md`、`_v2`/`_v3`、分批 `_v2_01`。
+
+    同一版本若同时有合并版（无 `_NN` 批次号）与分批版，用合并版、不双算；不同版本按写入时间取最新。
+    S5 的完成判定扩到认这类文件——它的「判定」列是真填好的，比空的请求表更能代表裁决进度。
+    返回一个版本的文件列表（＝一组），无则 []。
+    """
+    if not os.path.isdir(OUT_DIR):
+        return []
+    pat = re.compile(r"^%s_03_裁决结果(?P<ver>_v\d+)?(?P<batch>_\d+)?\.md$" % re.escape(label))
+    by_ver = {}   # ver -> {"full": path or None, "batch": [paths]}
+    for n in sorted(os.listdir(OUT_DIR)):
+        m = pat.match(n)
+        if not m:
+            continue
+        ver = m.group("ver") or ""
+        p = os.path.join(OUT_DIR, n)
+        slot = by_ver.setdefault(ver, {"full": None, "batch": []})
+        if m.group("batch"):
+            slot["batch"].append(p)
+        else:
+            slot["full"] = p
+    if not by_ver:
+        return []
+    versions = []
+    for _ver, slot in by_ver.items():
+        files = [slot["full"]] if slot["full"] else sorted(slot["batch"])
+        files = [f for f in files if f]
+        if files:
+            versions.append(files)
+    if not versions:
+        return []
+    return max(versions, key=lambda fs: max(os.path.getmtime(p) for p in fs))
+
+
+def s5_files(label):
+    """裁决表路径列表：dups 分批时是 `<技能>_03_裁决_01.md`、`_02.md`…，不分批是 `<技能>_03_裁决.md`。
 
     无前缀那个是 dups 在清单名不合 `<名>_0N_...` 约定时落的，可能是别的技能的产物，
-    照文件名认会把别人的表算到这家头上。
+    照文件名认会把别人的表算到这家头上——须表头点名本技能才认。
+
+    三种候选同时存在时取**最新写入**的那一组：换了候选口径（例如从「同层 35 对」改成
+    「全层分批」）会留下旧文件，按固定优先级读会把上一轮的表当成这一轮的进度。
+    另加「裁决结果」一组（AI 填好的答案表，见 s5_result_files）：哪组最新就用哪组。
     """
+    sets = []
     own = os.path.join(OUT_DIR, "%s_03_裁决.md" % label)
     if os.path.isfile(own):
-        return own
+        sets.append([own])
+    if os.path.isdir(OUT_DIR):
+        pat = re.compile(r"^%s_03_裁决_\d+\.md$" % re.escape(label))
+        batch = [os.path.join(OUT_DIR, n) for n in sorted(os.listdir(OUT_DIR)) if pat.match(n)]
+        if batch:
+            sets.append(batch)
     bare = os.path.join(OUT_DIR, "_03_裁决.md")
     if os.path.isfile(bare):
         head = "\n".join(read_lines(bare)[:3])
         m = re.search(r"·\s*([A-Za-z0-9_.\-]+)\s*$", head, re.M)
         if not m or m.group(1) == label:
-            return bare
-    return None
+            sets.append([bare])
+    result = s5_result_files(label)
+    if result:
+        sets.append(result)
+    if not sets:
+        return []
+    return max(sets, key=lambda fs: max(os.path.getmtime(p) for p in fs))
+
+
+def s5_file(label):
+    files = s5_files(label)
+    return files[0] if files else None
 
 
 def gate_yaml(path):
@@ -2143,19 +3432,27 @@ def stage_status(label):
     s5 = {"no": "S5", "name": "裁决", "state": "todo", "file": None, "size": "—",
           "detail": "无裁决表（out/requests/_03_裁决.md 也没有点名本技能的）",
           "action": "python skill_intake.py dups docs/条款清单_%s.md  →  再交 AI/人填「判定」列" % label}
-    f5 = s5_file(label)
-    if f5:
-        lines = read_lines(f5)
-        text = "\n".join(lines)
-        has_kw = ("同判法" in text) or ("不同判法" in text)
-        filled, total = verdict_fill(f5)
-        s5.update(file=f5, size="%d B / %d 行" % (os.path.getsize(f5), len(lines)),
+    f5s = s5_files(label)
+    if f5s:
+        text = "\n".join("\n".join(read_lines(p)) for p in f5s)
+        has_kw = any(k in text for k in ("同判法", "包含", "重叠但独立", "不同判法"))
+        filled = total = 0
+        for p in f5s:
+            f_, t_ = verdict_fill(p)
+            filled += f_
+            total += t_
+        n_bytes = sum(os.path.getsize(p) for p in f5s)
+        n_lines = sum(len(read_lines(p)) for p in f5s)
+        s5.update(file=(f5s[0] if len(f5s) == 1 else
+                        "%s_03_裁决_*.md（%d 批）" % (label, len(f5s))),
+                  size="%d B / %d 行" % (n_bytes, n_lines),
                   fill=(filled, total))
         if has_kw:
             s5.update(state="done",
-                      detail="含「同判法/不同判法」字样；判定列已填 %d/%d 行" % (filled, total))
+                      detail="含四档判定字样；判定列已填 %d/%d 行%s"
+                             % (filled, total, "" if len(f5s) == 1 else "（%d 批合计）" % len(f5s)))
         else:
-            s5["detail"] = "表在但无「同判法/不同判法」字样（判定列 %d/%d）" % (filled, total)
+            s5["detail"] = "表在但无四档判定字样（判定列 %d/%d）" % (filled, total)
     else:
         s5["fill"] = (0, 0)
     res.append(s5)
@@ -2252,7 +3549,7 @@ def status_one(raw):
     todo = [s for s in st if s["state"] == "todo"]
     s5 = st[4]
     if s5["state"] == "done" and s5.get("fill", (0, 0))[1] > s5.get("fill", (0, 0))[0]:
-        out("注意：S5 只按「表里有同判法／不同判法字样」判已完成；判定列实际只填了 %d/%d 行，"
+        out("注意：S5 只按「表里有四档判定字样」判已完成；判定列实际只填了 %d/%d 行，"
             "裁决没做完（rate 会报未判）。" % s5["fill"])
     if todo:
         out("下一个动作：%s" % todo[0]["action"])
@@ -2293,16 +3590,49 @@ def main():
     p.add_argument("--sections", default="", help="节序号，逗号分隔；缺省用 _01 里标为「写法」的节")
     p.set_defaults(fn=cmd_extract)
 
-    p = sub.add_parser("dups", help="同层字段法候选对 + 出 t03 需求单（仅候选）")
-    p.add_argument("clause_list", help="条款清单 md")
+    p = sub.add_parser(
+        "add",
+        help="收包：目录/zip → skills/<名>/（校 SKILL.md、拒同名覆盖、登记来源清单）",
+        epilog="例：python skill_intake.py add /path/to/skill.zip\n"
+               "     python skill_intake.py add skills/新技能 --force\n"
+               "同名已存在且无 --force → exit 2；目标无 SKILL.md（或唯一 .md）→ 回滚、exit 2。",
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("source", help="来源：技能目录或 .zip 包")
+    p.add_argument("--force", action="store_true", help="目标已存在时覆盖（旧目录先移到 .bak_add，失败还原）")
+    p.set_defaults(fn=cmd_add)
+
+    p = sub.add_parser("dups", help="全层字段法候选对 + 出 t03 需求单（仅候选；吃条款清单 md 或 t02 的 yaml）")
+    p.add_argument("clause_list", help="条款清单 md（建议 id/归层 表）或 t02 产出的条款 yaml")
     p.add_argument("--ruleset", default=os.path.join("rulesets", "v0.1_antidestroy"),
                    help="规则集目录（相对 promptgate 根或绝对路径）")
+    p.add_argument("--top", type=int, default=5,
+                   help="每条新条款保留的候选数（默认 5；0 = 全量候选）。对数 >120 时按批出多份需求单")
     p.set_defaults(fn=cmd_dups)
 
-    p = sub.add_parser("rate", help="解析裁决表：同判法率与异常；0 合格 / 3 超门槛 / 4 异常未处置 / 5 未判完")
+    p = sub.add_parser("rate", help="解析裁决表：同判法率与异常（四档）；0 合格 / 3 超门槛 / 4 异常未处置 / 5 未判完")
     p.add_argument("table", help="裁决表 md")
     p.add_argument("--total", type=int, default=None, help="新增条款总数（缺省=表内涉及的新条款去重数）")
     p.set_defaults(fn=cmd_rate)
+
+    p = sub.add_parser(
+        "replace",
+        help="覆盖即替换：把「判定=包含 且 旧⊃新」的被含旧条退役（缺项阻塞、不许退役）",
+        description="replace —— 只处理「判定=包含 且方向=旧⊃新」的对。\n"
+                    "把旧条 ask 拆成分项（①…／bullet／分号句），逐项找接手新条\n"
+                    "（按理由里点名的项 + 文本比对）；任一项无接手 → 列入阻塞、不退役。\n"
+                    "全部接手才生成退役补丁：旧条原文整段移入同文件 retired: 块末尾，\n"
+                    "加 reason／replaced_by；--dry-run 只打印补丁与阻塞清单，不落盘。\n"
+                    "实写先备份，再跑 build_packs + selfcheck，任一失败回滚（exit 10）。\n"
+                    "退出码：0 全部可退役/无此类对；4 有阻塞项（不许退役）；2 参数错；10 回滚",
+        epilog="例：python skill_intake.py replace out/requests/x_03_裁决结果.md "
+               "--ruleset rulesets/v0.1_antidestroy --dry-run",
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("table", help="裁决表 md（需含 新条款 id / 旧判据 id / 判定 / 理由 列）")
+    p.add_argument("--ruleset", default=os.path.join("rulesets", "v0.1_antidestroy"),
+                   metavar="名或路径", help="目标规则集（缺省 rulesets/v0.1_antidestroy）")
+    p.add_argument("--dry-run", dest="dry_run", action="store_true",
+                   help="只打印退役补丁与阻塞清单，不落盘")
+    p.set_defaults(fn=cmd_replace)
 
     p = sub.add_parser("lint", help="查条款清单(--list) 或 规则集四门槛(--ruleset)；二选一")
     p.add_argument("clause_list", nargs="?", default=None,
@@ -2311,8 +3641,12 @@ def main():
                    help="清单模式：查出处行号/引文漂移/层名/id/表列数；有问题退 2")
     p.add_argument("--skill-dir", default="", help="技能目录（出处相对的兜底解析路径）")
     p.add_argument("--ruleset", default=None, metavar="名或路径",
-                   help="规则集模式：86 条逐条跑门槛1/3/4/5，出表+统计；有不过退 7。"
+                   help="规则集模式：逐条跑门槛1/3/4/5，出表+统计；有不过退 7。"
                         "规则集名/路径同 check_sources（默认集 rulesets/v0.1_antidestroy）")
+    p.add_argument("--only", default=None, metavar="ids或yaml",
+                   help="分段体检（仅 --ruleset）：把给定 ids（一行一个 id 的文本，或 yaml 片段）"
+                        "当作「本次待写入」，其余算「历史欠账、不阻写入」；本次段有不过 exit 7，"
+                        "仅历史段有不过 exit 0。不给则保持旧口径（有不过即 7）")
     p.set_defaults(fn=cmd_lint)
 
     p = sub.add_parser("apply", help="校验 yaml 片段并插入规则集（插在 items 末尾／retired: 之前）；失败不写或回滚")
@@ -2323,6 +3657,9 @@ def main():
                    help="只打印将插入的 yaml 文本与位置，不落盘")
     p.add_argument("--suffix", default="_h3",
                    help="id 与现有条目/片内重复时自动加的后缀（缺省 _h3）")
+    p.add_argument("--verdict", default=None, metavar="复核md",
+                   help="t04 复核表：只写入结论为「收」的条款；不收的逐条列出、不写入"
+                        "（全不收 exit 9）。不给则照旧入库并打【未复核】警告")
     p.set_defaults(fn=cmd_apply)
 
     p = sub.add_parser(
@@ -2330,7 +3667,11 @@ def main():
         help="把需求单交给模型并把答案落盘（复用 judge 文件通道）；不判对错、不入库",
         description="ai —— 只负责把需求单交给模型、把答案落盘，不判断对错，也不入库。\n"
                     "超时/空回答/error → exit 11（答案不写，另存 <out>.err.txt）；"
-                    "超长或空壳需求单 → exit 2；--dry-run 不调 AI。",
+                    "超长或空壳需求单 → exit 2；--dry-run 不调 AI。\n"
+                    "调用命令固定末尾追加 --safe-mode（禁插件，防 judgment-nudge "
+                    "把需求单正文当用户判断注入上下文）；safe-mode 会忽略用户配置里的"
+                    "默认模型，故同时显式传 --provider/-m（可用环境变量 "
+                    "PROMPTGATE_AI_PROVIDER / PROMPTGATE_AI_MODEL 覆盖）。",
         epilog="例：python skill_intake.py ai out/requests/h3-prompt-writing_02_抽取.md --dry-run\n"
                "     python skill_intake.py ai out/requests/h3-prompt-writing_02_抽取.md "
                "--reasoning medium\n"

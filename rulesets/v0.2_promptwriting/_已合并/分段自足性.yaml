@@ -1,0 +1,59 @@
+# [已并入 L8 分段单元] 本单元（split_style_complete／split_subject_used）已整合进
+#   rules_v2/L8_segment/分段.yaml（seg_style／seg_assets），此处仅存档保留原文，不再被扫描执行。
+#
+# L5 可见集 · 单元：分段自足性
+# 依据：
+#   · 每段都是全新工作流 —— h3-prompt-guide/SKILL.md:58「每段都是全新工作流。本段只用到
+#     原图 3 和原图 5，那么它们就是 <Picture 1> 与 <Picture 2>，对应主体就是
+#     <Subject 1> 与 <Subject 2>。严禁使用全局编号」
+#   · 编号局部化 —— h3-prompt-guide/SKILL.md:303「本段只对实际使用的素材重新编号」
+#   · 跨镜不变的东西要写 —— h3-prompt-writing/SKILL.md:614「画风、人物外观与年龄、服装、
+#     场景、光源方向与色温、镜头语言、帧率画幅、一致性声明」
+#
+# 为什么这两条交 AI 不交正则：
+#   「有没有写环境」「这个 Subject 本段到底用没用」是语义判断。实测给正则打两次补丁仍漏
+#   （场01 段1 写 the light is muddy ochre，正则只认 light from/direction 漏掉；场03 缺
+#   环境与光，正则靠关键词碰运气）。机械可数的（Picture/Subject 编号连续）仍留正则。
+
+unit: 分段自足性
+layer: L5 可见集
+layer_desc: "拍摄：这一段单独投给模型时，该交代的交代全了吗"
+applies_if: always
+
+items:
+
+  - id: split_style_complete
+    name: 每段风格块是否齐全
+    source: h3-prompt-guide/SKILL.md:58「每段都是全新工作流」
+          ＋ h3-prompt-writing/SKILL.md:614「跨镜不变的东西（画风、人物外观与年龄、服装、场景、光源方向与色温、镜头语言、帧率画幅、一致性声明）抽到一处写一遍」
+    ask: |
+      看这一段开头（[Shot 1] 之前的部分），判断三样是否各自独立写出来了：
+      ① 画风定位（cel-shaded / toon / real-time 3D / 三渲二 / live-action / cinematic 之类）
+      ② 环境（这是什么地方、什么材质、什么天气或状态）
+      ③ 光源方向与色温（光从哪来、什么颜色，或明确写了光被压成什么状态）
+      三样各自有具体内容才算「有」。只写「cinematic」不算画风定位，只写「a room」不算环境。
+      缺哪样指出哪样——因为这一段是全新工作流，模型拿不到上一段的记忆。
+    fail_hint: 这一段不自足——模型不知道自己在什么地方、光从哪来
+    verify: null
+
+  - id: split_subject_used
+    name: 声明的 Subject 与本段实际用的一致
+    source: h3-prompt-guide/SKILL.md:58「本段只用到原图 3 和原图 5，那么它们就是 <Picture 1> 与 <Picture 2>，对应主体就是 <Subject 1> 与 <Subject 2>」
+          ＋ h3-prompt-guide/SKILL.md:303「编号局部化：本段只对实际使用的素材重新编号」
+    ask: |
+      两向核对：
+      ① 声明里有、正文没用到 → 多声明了（模型会硬把这个人塞进画面）
+      ② 正文用了、声明里没有 → 漏声明（模型不知道这个人长什么样）
+      逐个 <Subject N> 列出来源与去向。两项都齐才算通过。
+      注意：只当背景路人、没有台词的 <Subject>，只要正文提到就算用到。
+    fail_hint: 声明与正文对不上——多声明会硬塞人，漏声明会换脸
+    verify: null
+
+output_format: |
+  逐项输出，每项一行，严格按编号：
+  1. 每段风格块是否齐全：<通过/不通过> | 画风：<有/无，引原文> | 环境：<有/无，引原文> | 光：<有/无，引原文> | 缺失：<缺哪样>
+  2. 声明的 Subject 与本段实际用的一致：<通过/不通过> | 声明了：<列 Subject N> | 正文用到：<列 Subject N> | 多声明：<有则列> | 漏声明：<有则列>
+
+  判「通过」时：三项各引一句即可。
+  判「不通过」时：说清缺哪样、该怎么补。
+  ALL 两项都要输出。

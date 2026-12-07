@@ -461,12 +461,14 @@ def _dump_raw(tag, text):
 #   ② 只取纯文本正文（工具调用/思考过程不算回答）；
 #   ③ 拿不到 usage 就传 None —— 下游 _fix_usage 会按 0 记，绝不编数。
 # 换厂商只替换这里的两条命令与解析，判据/档位/票数/闸门一律不动。
-def _call_judge_file(prompt, tag, reasoning=None):
+def _call_judge_file(prompt, tag, reasoning=None, extra_flags=None):
     """走 --query-file 通道，无长度限制。
 
     用 `hermes chat --query-file --format stream-json`：
       · 命令行不再承载 prompt，避开 CreateProcess 的 32767 字符上限
       · stream-json 的 result 事件自带 tokens，用来自己算成本
+    extra_flags：追加到命令末尾的额外开关（如 ["--safe-mode"]）。缺省 None
+    ＝与改动前逐字同形，老调用点不受影响。
     返回格式与 call_judge 一致：(text, usage_dict, elapsed, error)
     """
     if len(prompt) > MAX_FILE_CHARS:
@@ -479,6 +481,7 @@ def _call_judge_file(prompt, tag, reasoning=None):
     cmd = ["hermes", "chat", "--query-file", qpath, "--oneshot", "-Q",
            "--format", "stream-json", "--reasoning", reasoning or REASONING,
            "--skills", "", "-t", "", "--ignore-rules"]
+    cmd.extend(extra_flags or [])
     t0 = time.time()
     try:
         r = subprocess.run(cmd, capture_output=True, text=True,

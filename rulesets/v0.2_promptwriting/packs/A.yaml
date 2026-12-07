@@ -1,0 +1,679 @@
+unit: A 事实（空间＋演出）
+layer: A 事实
+layer_desc: 事实（空间＋演出）
+members:
+- L1
+- L2
+applies_if: always
+items:
+- id: sp_model_consistent
+  name: 空间摆位是否自洽
+  source: ksr-director-plus/references/ksr_principles.md:100「原则 25 俯视空间演算：生成前必做，不可跳过」 ＋ cinema-director/references/29_调度图圣经_文字版站位灯位机位图.md §一 要素 1–2（场景框／人物与走位线）
+  ask: '从 subject_definitions 与正文提取空间信息，判断：
+
+    ① 场上到底有几个人/物？各自在哪（桌子哪一边、谁在谁的左手边）？
+
+    ② 各自朝哪（面朝对方／面朝桌子／侧身）？
+
+    ③ 姿态与身高（坐着／站着；坐下时头顶约 1.25 米、站着约 1.7 米）？
+
+    ④ 道具在谁手边、在桌面哪一侧？
+
+    ⑤ 前后段之间人的位置有没有莫名移动？
+
+    有矛盾或缺失就指出具体冲突。
+
+    '
+  fail_hint: 空间摆位前后矛盾，或机位与空间不匹配
+  verify:
+    require_any:
+    - name: 空间位置
+      pattern: (?i)(across|far side|near side|left|right|frame left|frame right|桌子哪|一侧)
+  spec: 空间
+  _layer: L1
+- id: sp_scheduling
+  name: 俯视空间演算与调度图
+  source: cinema-director/references/29_调度图圣经_文字版站位灯位机位图.md:9「§一 一张调度图的六要素(缺一即打回)」 （场景框／人物与走位线／机位／灯位／轴线／图例+标尺+方位，原文第 13–18 行逐项列出） ＋ ksr-director-plus/references/ksr_principles.md:100「原则 25」三步：三维搭景→投影二维→机位物理反推
+  ask: '把这一镜当成俯视图来看，判断六要素齐不齐：
+
+    ① 场景框：这个空间有没有边界（桌子多长、房间多大）？
+
+    ② 人物走位：从镜开到哪里、做了什么位移？
+
+    ③ 机位位置：机位在这个俯视图的哪个位置、朝哪？
+
+    ④ 灯位：主光从哪个方向来？
+
+    ⑤ 轴线：两人的关系线在哪、机位在线的哪一侧？
+
+    ⑥ 标尺：有没有可供参照的尺寸（人、桌椅、杯盘）？
+
+    缺哪项指出。若正文完全没建立空间，判不通过。
+
+    '
+  fail_hint: 缺走位或机位位置——分镜之间空间关系接不上
+  verify: null
+  spec: 空间
+  _layer: L1
+- id: sp_frame_declare
+  name: 谁在画框内
+  source: 用户准则（无技能原文对应） —— 判据「没写清谁在画框内，模型会自己决定谁入画」为【用户·推论】，未在任何技能文件中找到对应条款
+  ask: '本镜的机位能拍到谁？正文有没有说清「谁在画框内、谁在画外」？
+
+    画框内的角色是否写明位置（frame left / frame right / centre）？
+
+    画外的角色是否明确标注 out of frame？
+
+    一个角色既没说在画内也没说在画外，判不通过（模型会自己决定谁入画）。
+
+    '
+  fail_hint: 没写清谁在画框内，模型会自己决定谁入画
+  verify:
+    require_any:
+    - name: 画框内外
+      pattern: (?i)(in frame|out of frame|off[- ]screen|frame left|frame right)
+  spec: 空间
+  _layer: L1
+- id: sp_read_shot
+  name: 机位能拍到谁（按焦段与距离算）
+  source: tools/framing_calc.py（本工具：视场角→可见宽度→能装几个主体） ＋ ksr-director-plus/references/ksr_principles.md:100「原则 25」第三步机位物理反推 ＋ ksr-director-plus/SKILL.md:26「先画俯视空间图，再投影机位取景范围，反推每个机位物理上可拍」
+  ask: '读上游上下文「【脚本已算好的机位数字】」段里本镜的画框高度区间与覆盖米数（geo_check/calc_fov 实算），用它判：稿子里写到的**关键动作与关键物**（手、筷子、碗沿、道具、接触点、脚）的高度是否落在该区间内。
+
+    **不判主体是否完整、不判构图居中、不判头顶切不切框——裁切与主体出画是允许的，错的只有机位与角度。**
+
+    判不通过时引用脚本给的区间原文数字（例：「画框 0.279–1.667 m，正文写脚在 0 m」）。脚本没给该镜数字就写「脚本未提供」。'
+  fail_hint: 有主体或动作落在覆盖范围外
+  verify: null
+  spec: 空间
+  _layer: L1
+- id: sp_scene_state
+  scope: 空间
+  name: 场景状态八要素齐全
+  source: skills/h3-realtime-toon-cgi/SKILL.md:13「结合文字与实际参考判断地点、室内外关系、时段、天气、能见度、光源、风向与表面状态」
+  ask: '提示词是否写明了地点、室内外关系、时段、天气、能见度、光源方向、风向与表面状态这八项？
+
+    '
+  fail_hint: 把缺失的时段与天气补进场景段，例如写成 overcast dusk, wet pavement。
+  _layer: L1
+- id: sp_shared_light_direction
+  scope: 空间
+  name: 角色与环境共享光向
+  source: skills/h3-realtime-toon-cgi/SKILL.md:30「角色和环境共享明确光向与环境补光」
+  ask: '角色与环境是否共享同一明确光向和环境补光，而不是各自单独打光？
+
+    '
+  fail_hint: 把角色轮廓光方向改成与场景主光一致，删除环境段里矛盾的光位。
+  _layer: L1
+- id: act_motive_legible
+  scope: 动机
+  name: 行为动机要可读
+  source: ksr-director-plus/references/acting_craft.md:17「tactics——观众看到的是「这个人在想」」 ＋ ksr-director-plus/references/acting_craft.md:46「Business（手里有活）」 ＋ ksr-director-plus/references/acting_craft.md:90「Eye
+    Life——这双眼睛平时在干什么」
+  ask: '这一段里每个角色的核心行为，动机/态度有没有落成可指认的可见信号——
+
+    脸（表情变化）、眼（看对方/看手里的东西/看向画外某物）、手（活停不停、快慢）、
+
+    节奏（谁先谁后、停在哪一拍）？
+
+    判据：观众能不能从画面指出「他为什么这么做」「他对面那个人是什么态度」。
+
+    只有纯动作（伸手/夹走/放下/夹菜），没有任何态度信号，判不通过，并指出缺哪一类信号。
+
+    景别远到看不清脸和眼时，按手、节奏、先后判断。
+
+    '
+  fail_hint: 只有动作没有态度——观众看得见「做了什么」，读不出「为什么」
+  verify: null
+  spec: 表演
+  _layer: L2
+- id: act_beat_link
+  scope: 动机
+  name: 相邻拍要接得上（因果/回应）
+  source: ksrsdv7/references/camera_language.md:88「每拍从前一拍长出来，过渡过程写进正文」 ＋ ksr-director-plus/references/acting_craft.md:18「beats：每拍必须在行为上可见」
+  ask: '相邻两拍，后一拍是否由前一拍引起或回应（他这么做了，所以对方那样反应）？
+
+    还是两件事各自成立、硬接在一起、中间没有由上一拍长出来的过渡？
+
+    例：A 抢了肉，B 的下一拍若是「眼睛跟着肉走／手护住盘」＝有连接；
+
+    若 B 只是「继续吃／没反应」＝两拍断了。
+
+    判不通过时，指出断在哪两拍之间、缺哪种回应。
+
+    '
+  fail_hint: 两拍各自成立但接不上——像两件事被剪在一起，不像一场戏
+  verify: null
+  spec: 表演
+  _layer: L2
+- id: act_objective_stakes
+  scope: 意图
+  name: 每个角色的目标与赌注
+  source: ksr-director-plus/references/acting_craft.md:15｜ksr-director-plus/references/acting_craft.md「一、表演五支柱」objective/obstacle+stakes
+  ask: '这一段里，每个在场角色的「目标」能不能用动词说出来（让他给肉/让他领情/让他难堪）？
+
+    目标只能用情绪词（生气/紧张/尴尬）替代的，判不通过。
+
+    「赌注」——他得不到会怎样？赌注吓不到角色的（无所谓得到不得到），判不通过。
+
+    两个都读不出的，说明这段没有戏剧目标，只有动作。
+
+    '
+  fail_hint: 只有动作没有目标——不知道这个人这场图什么，演什么都对
+  verify: null
+  spec: 表演
+  _layer: L2
+- id: act_subtext
+  scope: 意图
+  name: 台词与身体要偏离（潜台词）
+  source: ksr-director-plus/references/acting_craft.md:19｜ksr-director-plus/references/acting_craft.md「一、表演五支柱」subtext「台词说A，注意力/身体落在B」
+  ask: '这一段里，台词的表面意思，和角色此刻的注意力/身体落点，是否一致到"说啥做啥"？
+
+    说「赶紧吃」身体就真的殷勤夹菜、脸上也全是热情——表里焊死、没有潜台词，判不通过。
+
+    合格：台词说A，眼睛/身体在B（嘴说客套、手在护盘；嘴上催、眼神在掂量）。
+
+    纯动作戏（本段无台词）判「不适用」。
+
+    '
+  fail_hint: 说啥做啥、表里焊死——没有潜台词，戏是平的
+  verify: null
+  spec: 表演
+  _layer: L2
+- id: act_body_rhythm_open
+  scope: 意图
+  name: 身体节奏与开放度（补齐四参数）
+  source: ksr-director-plus/references/acting_craft.md:29｜ksr-director-plus/references/acting_craft.md「二、身体四参数」节奏/开放度
+  ask: '这一段除了重心与呼吸，有没有写：
+
+    ① 节奏——紧张（快碎）还是控制（慢省）？最危险的人往往动得最少。
+
+    ② 开放度——敞开（不设防/示威）还是收拢（防御/隐瞒）？手臂躯干是开是关。
+
+    两项都没写的判不通过（只写了重心呼吸不算齐）。
+
+    景别远到看不出躯干开合时，只查节奏。
+
+    '
+  fail_hint: 只写了重心和呼吸，缺节奏与开放度——四参数不全，态度立不起来
+  verify: null
+  spec: 表演
+  _layer: L2
+- id: act_action_quantified
+  scope: 文戏
+  name: 动作必须可量化
+  source: ksrsdv7/SKILL.md:157「五层描写法写的是「动作怎么分解」」 ＋ ksrsdv7/SKILL.md:199「情绪→物理分解（五层描写法第 1 条）管「这一拍怎么写」」 ＋ ksr-director-plus/references/acting_craft.md:18「beats（拍子）：2-4拍变化，每拍必须在行为上可见：停顿/姿态/语速/视线转移——行为上看不到的拍子不存在」
+  ask: '逐个动作检查：是否写清「方向、幅度、落点」三项？
+
+    方向＝朝哪（palm-up / to frame right / toward the plate）
+
+    幅度＝多少（30 cm / one full turn / a hand''s width）
+
+    落点＝停在哪（stops at the rim / lands on the table edge）
+
+    只写「turns palm-up」「taps once」这类没有幅度与落点的，判不通过。
+
+    '
+  fail_hint: 动作只有方向没有幅度与落点——模型只能猜幅度，动作会走形
+  verify:
+    require_all:
+    - name: 方向
+      pattern: (?i)(palm[- ]up|palm[- ]down|toward|towards|to frame|frame left|frame right|upward|downward|inward|outward|across)
+    - name: 幅度
+      pattern: (?i)(\d+(?:\.\d+)?\s*(?:cm|mm|metres?|meters?|inches?|degrees?)|a hand|one full|half a|a finger|an arm)
+    - name: 落点
+      pattern: (?i)(stops? at|lands? on|rests? on|settles? on|comes? to rest|ends? at|meets? the)
+  spec: 表演
+  _layer: L2
+- id: act_no_lip_press
+  scope: 文戏
+  name: 禁抿嘴
+  source: ksr-director-plus/references/acting_craft.md:61「动作黑名单（体系焊死）」／:63「抿嘴——任何角色、任何镜、任何层面（演出设计/说话预备拍/台词构造）都不用这个动作。说话前的预备拍用：停拍本身/吸气/视线转移/下巴微动作替代」 ＋ ksrsdv7/SKILL.md:258「抿嘴禁律（实测）：亚洲角色禁 AU24/23 及「抿嘴/双唇压成一线/嘴唇抿了一下」类唇挤压描写——模型过度执行成欧美式唇周皱纹」
+  ask: '技能原文（acting_craft.md:63 / ksrsdv7:258）：「抿嘴——任何角色、任何镜、任何层面都不用这个动作」；「亚洲角色禁 AU24/23 及抿嘴/双唇压成一线/嘴唇抿了一下类唇挤压描写」。
+
+    判：正文有没有写**主动挤压嘴唇**的表情动作（无论用哪种语言表述，按语义判，不要只对字面）。
+
+    **不算**：描述「没说话」的状态句（the lips stay closed / the mouth closed / the jaw still / 嘴唇静止 / 颌闭合在听）——这些是闭嘴上事实，必须写。
+
+    判定依据只看一件事：这个动作是在挤嘴唇（表情），还是在说明不说话（状态）。挤压即不通过，并引原句。
+
+    **中文原文命中＝直接看重**：正文里若出现「抿嘴／双唇压成一线／嘴唇抿了一下」，一律视为命中，必须引原句并说明它是挤压还是状态，不许因为它是中文就跳过。英文按语义判：presses / purses / tightens / bites 嘴唇这类写法同样算挤压。'
+  fail_hint: 抿嘴是 AI 演技第一破绽；替代＝停拍／吸气／视线转移／下巴微动作
+  verify:
+    fail_evidence_any: (?i)(press(?:es|ed|ing)? (?:the )?lips|purs(?:e|es|ed|ing) (?:the )?lips|lip press|tight(?:ens|ened|ening)? (?:the )?lips|bites? (?:the )?lip|clamps? (?:the )?mouth|compress(?:es|ed)?
+      (?:the )?mouth|seals? (?:the )?lips|lips? (?:close|closed|stay closed)|嘴角收紧|收住笑)
+  spec: 表演
+  _layer: L2
+- id: act_interrupt_break
+  scope: 文戏
+  name: 被打断时手里的动作停半空
+  source: ksr-director-plus/references/acting_craft.md:38「Business（手里有活）」 ＋ ksr-director-plus/SKILL.md:46「Business（手里有活·被打断的活是最强重音）」
+  ask: '本段有没有「一方说话被另一方打断」？如果有：被打断者的身体动作必须停在半空
+
+    （hand halts half way / freezes mid-motion），不能「话停了活还继续」。
+
+    如果只是听着、手里本来没在做事，判「不适用」。
+
+    '
+  fail_hint: 话被打断但手里动作没停——「话不停活不停＝话没进心里」
+  verify: null
+  spec: 表演
+  _layer: L2
+- id: act_reaction_timing
+  scope: 文戏
+  name: 反应不早于对方台词后半
+  source: ksr-director-plus/references/acting_craft.md:105「症状表·等cue | 伙伴说话时空白脸 | 反应从对方台词中段开始」
+  ask: '一个角色说完，另一个才反应。检查：听者的反应（抬眼／停手／转头）是否落在
+
+    说话人的台词后半或说完之后？反应写在对方开口之前，判不通过。
+
+    镜头只拍听者、说话人在画外时，按画外声音的先后判断。
+
+    '
+  fail_hint: 反应早于台词——观众会觉得对方还没说完他就懂了
+  verify: null
+  spec: 表演
+  _layer: L2
+- id: act_eye_life
+  scope: 文戏
+  name: 眼睛要有任务
+  source: ksr-director-plus/references/acting_craft.md:90「四、Eye Life完整律（死眼=AI演技第一破绽）」 ＋ ksr-director-plus/references/acting_craft.md:73「eye life：这双眼睛平时在干什么」
+  ask: '画面里能看清眼睛的角色，眼睛是否有明确去处（看对方／看手里的东西／看向画外某物）？
+
+    只写「看着」「眼神」而不给具体落点，判不通过。
+
+    景别是 MLS 及以上（人很小）时判「不适用」。
+
+    '
+  fail_hint: 眼睛没有具体任务——观众看到的是死眼
+  verify: null
+  spec: 表演
+  _layer: L2
+- id: act_body_weight
+  scope: 文戏
+  name: 身体重心与呼吸
+  source: ksr-director-plus/references/acting_craft.md:29「身体先于心理（四参数——每个角色每场先定）」 ＋ ksr-director-plus/references/acting_craft.md:84「主导身体节奏（四参数）」
+  ask: '姿态是否写清重心（压在哪个脚／靠在椅背／身体前倾多少）与呼吸（深吸／屏住／松一口气）？
+
+    只有「坐着」「站着」这类无重心描述的姿态，判不通过。
+
+    景别 MCU 及以上才要求；远景观不到重心时判「不适用」。
+
+    '
+  fail_hint: 只有「坐着／站着」，没有重心与呼吸——人物是摆件不是人
+  verify: null
+  spec: 表演
+  _layer: L2
+- id: act_emotion_physical
+  scope: 文戏
+  name: 情绪必须物理分解
+  source: ksrsdv7/SKILL.md:199「情绪→物理分解（五层描写法第 1 条）管「这一拍怎么写」」 ＋ ksrsdv7/SKILL.md:195「微表演库（13 组情绪→物理·含情绪链三律）见 references/camera_language.md」 ＋ ksr-director-plus/references/acting_craft.md:109「症状表·免费情绪 | 无铺垫的泪怒
+    | 搭梯子：压抑→破，情绪必须有成本」
+  ask: '检查正文有没有直接写情绪词（nervous / awkward / embarrassed / happy / sad /
+
+    angry / tense / 紧张 / 尴尬 / 高兴 / 生气）。
+
+    情绪必须落到可拍的物理事实：呼吸、重心、手指、下颌、视线。
+
+    有情绪词而无对应物理动作的，判不通过，并指出该换成什么物理事实。
+
+    '
+  fail_hint: 直接写情绪词——模型拍不出「尴尬」，只能拍出「低头、手停住」
+  verify: null
+  spec: 表演
+  _layer: L2
+- id: act_listener_reaction
+  scope: 文戏
+  name: 倾听者要有反应
+  source: ksr-director-plus/references/ksr_principles.md:117-118「原则 29 反应扩散阶梯：人群按信息含金量分层给反应」 ＋ ksr-director-plus/references/acting_craft.md:108「症状表·同步群像 | 全员同时同反应 | 波次错峰变化强度（错峰0.2s+反应扩散阶梯）」 ＋ ksrsdv7/references/camera_language.md:88「②一方说话时另一方在听在反应，倾听者的脸不空转」
+  ask: '一段台词进行中，画内的听者是否有可见反应（点头／视线移动／身体微调／呼吸变化）？
+
+    听者全程只有「坐着／站着」而无任何反应，判不通过。
+
+    只说「听着」「沉默」不算反应。
+
+    '
+  fail_hint: 听者全程无反应——像背景板，戏只在一个人身上
+  verify: null
+  spec: 表演
+  _layer: L2
+- id: act_expression_transition
+  scope: 文戏
+  name: 表情连续过渡
+  source: ksrsdv7/SKILL.md:304「情绪链三律——每拍从前一拍长出来（过渡写进正文）」 ＋ ksrsdv7/references/camera_language.md:88「①每拍从前一拍长出来，过渡过程写进正文（「抬着的眉没有落→单侧嘴角才提」），禁跳变」 ＋ ksr-director-plus/references/acting_craft.md:110「症状表·情绪重置
+    | 重事后秒恢复 | 状态有惯性，尾巴带进下一拍（=情绪链三律①）」
+  ask: '表情是否写成连续过渡（从 A 变到 B，中间有过程），而不是直接给结果（她笑了／她皱眉）？
+
+    是否只钉了 1-2 个关键动作单元（AU）而非冻结成一句静态描述？
+
+    「她露出微笑」这类从零直接到满的，判不通过。
+
+    '
+  fail_hint: 表情从零直接到满——模型只能给一个定格表情
+  verify: null
+  spec: 表演
+  _layer: L2
+- id: act_emotion_arc
+  scope: 文戏
+  name: 情绪节奏与四味
+  source: cinema-director/references/20_叙事节奏引擎_情绪交响与人格魅力.md:25「二、情绪四味交替编排:爽 / 惊 / 情 / 悟」 ＋ cinema-director/references/20_叙事节奏引擎_情绪交响与人格魅力.md:27「每个 P 段标注一个进场电荷(+/-)与出场电荷，强制极性翻转；相邻 P 段做正-负-正交替，不允许连续 3 段同极（防递减效应）」
+    ＋ cinema-director/references/20_叙事节奏引擎_情绪交响与人格魅力.md:4「分镜导演按四味(爽/惊/情/悟)交替编排」
+  ask: '这一段有没有情绪起落（不是一条平线）？判断：
+
+    ① 情绪四味（喜/怒/哀/惧 或对应变体）里这一段主要给的是哪一味？给得出吗？
+
+    ② 情绪有没有递进或反转（不能从头到尾同一个调）？
+
+    ③ 该克制的地方有没有过度煽情（防悲情化：人在硬撑时不会哭天抢地）？
+
+    一条平线、或情绪与情境不符，判不通过。
+
+    '
+  fail_hint: 情绪一条平线，或该克制处煽情过头
+  verify: null
+  spec: 表演
+  _layer: L2
+- id: act_tactic_monotony
+  scope: 文戏
+  name: 单调战术（每 2-4 拍换战术）
+  source: ksr-director-plus/references/acting_craft.md:17「tactics（战术动词）：press / charm / shame / plead / provoke / withdraw……一个战术用全场=死演技——每 2-4 拍换一个战术动词，观众看到的是「这个人在想」」 ＋ ksr-director-plus/references/acting_craft.md:107「症状表·单调战术
+    | 全场一个色 | 标拍，每拍换战术动词」
+  ask: '这一段里人物的「战术」变过吗？
+
+    战术＝他为了达到目的做的事（施压／哄／羞辱／恳求／激怒／退让）
+
+    判据：整段只用一种手段（从头到尾都在施压，或从头到尾都在恳求）→ 判不通过。
+
+    要有换：先施压，被顶回来，改成退让——观众才看到「他在想」。
+
+    '
+  fail_hint: 一个战术用到底——人物像在念台词，不像在想办法
+  verify: null
+  spec: 表演
+  _layer: L2
+- id: act_gesture_illustration
+  scope: 文戏
+  name: 手势不能只是复制词义
+  source: ksr-director-plus/references/acting_craft.md:108「症状表·手势插图 | 手势复制词义 | 手势先于思想/与词矛盾/或不出现」
+  ask: '检查手势：说「这边」就指这边、说「大」就摊开双手——这是手势在复制词义，判不通过。
+
+    合格的手势是下面三者之一：
+
+    ① 手势先于思想（想到之前手已经动了）
+
+    ② 手势与说出的话矛盾（嘴上说没事，手在收东西）
+
+    ③ 这一拍根本没有手势
+
+    '
+  fail_hint: 手势跟着台词走——最像「念稿」的一种表演
+  verify: null
+  spec: 表演
+  _layer: L2
+- id: act_threat_telegraph
+  scope: 文戏
+  name: 威胁不能预告
+  source: ksr-director-plus/references/acting_craft.md:110「症状表·威胁预告 | 暴力前 menacing 停顿眯眼慢转身 | 威胁是平淡的，暴力无预告」
+  ask: '这一段有暴力或威胁吗？如果有，检查它是不是被「预告」了：
+
+    即将动手前写「眯起眼」「停顿一下」「慢慢转过身」「沉下脸」——判不通过。
+
+    正确写法：威胁是平淡的，暴力没有预告（话说完就来了，或者说完就走）。
+
+    '
+  fail_hint: 暴力前给了预告——观众提前知道了，冲击力没了
+  verify: null
+  spec: 表演
+  _layer: L2
+- id: act_dead_pause
+  scope: 文戏
+  name: 死停顿
+  source: ksr-director-plus/references/acting_craft.md:111「症状表·死停顿 | 静里没事 | 填评估或活，或剪」 ＋ ksr-director-plus/references/acting_craft.md:59「停顿是事件不是洞（里面得有事：评估/决定/拒答）」
+  ask: '这一段有停顿吗？如果有，停顿里有没有事？
+
+    合格：停顿里在评估（在掂量）／在决定（快要做出来了）／在拒答（话到嘴边咽回去）
+
+    不合格：写「停了一下」「沉默片刻」，里面什么也没发生——那是空洞，判不通过。
+
+    '
+  fail_hint: 停顿里什么都没发生——那是空白，不是戏
+  verify: null
+  spec: 表演
+  _layer: L2
+- id: method_moment
+  scope: 表演方法
+  name: 拍「刚刚」，不拍「正在」
+  source: ksrsdv7/SKILL.md:159「Moment 法则：拍「刚刚」，不拍「正在」」
+  ask: '检查这一段写的是「正在」还是「刚刚」：
+
+    · 差：她站着 / 两人对峙 / 他说话
+
+    · 好：她刚刚停下脚步 / 两根竹子缓慢回弹，下一秒必然相撞 / 他话说到一半停住
+
+    Anticipation（还没发生）比 Action（正在发生）更有张力——箭没射出、剑没相撞、
+
+    人物还没转身时，观众大脑会自动补全下一秒。
+
+    如果整段全是「正在」的状态描写，没有「刚刚」或「将发未发」的瞬间，判不通过。
+
+    '
+  fail_hint: 全在写「正在」——AI 会给一个静态摆拍，没有张力
+  verify: null
+  spec: 表演
+  _layer: L2
+- id: method_attention
+  scope: 表演方法
+  name: 注意力指向 = 故事方向
+  source: ksrsdv7/SKILL.md:165「Attention 法则：注意力指向=故事方向」
+  ask: '找出画面里主体的注意力落点（眼睛/头朝向看哪里），判断它指向哪个故事：
+
+    看远方＝等待｜看天空＝向往｜看手中之物＝回忆｜看另一个人＝关系/对峙
+
+    看地面＝疲惫/失落/沉思｜闭眼＝承受｜看镜头＝禁止（立刻变写真）
+
+    判断：
+
+    ① 有没有写出注意力落点（不是「看着」，是看向什么）？
+
+    ② 这个落点有没有指向本段要讲的事？
+
+    ③ 有没有违反「人物永远不注意摄影机」（除非故意打破第四面墙）？
+
+    '
+  fail_hint: 注意力落点没写，或指向的故事与本段要讲的不符
+  verify: null
+  spec: 表演
+  _layer: L2
+- id: method_distance
+  scope: 表演方法
+  name: 距离即戏剧（用米写）
+  source: ksr-director-plus/references/acting_craft.md:43「距离即戏剧（用米写）」 ＋ ksr-director-plus/SKILL.md:46「距离即戏剧（用米写·距离变化=拍变化）」
+  ask: '检查人物之间的距离有没有写、写了多少米：
+
+    亲密 <0.5m（爱或暴力，不请自入＝侵略）
+
+    个人 0.5–1.2m（信任）
+
+    社交 1.2–3.5m（事务/戒备）
+
+    公共 3.5m+（疏离）
+
+    要求：
+
+    ① 有没有用具体距离写两人的关系（不是「很近」「有点远」）？
+
+    ② 距离有没有变化（距离变化＝拍变化，「他从3米外绕到桌前，停在离她半步」）？
+
+    ③ 如果本段有距离变化却没写出来，判不通过。
+
+    单人镜或本段无人物关系时判「不适用」。
+
+    '
+  fail_hint: 距离用形容词写（很近/有点远），或该有的距离变化没写
+  verify: null
+  spec: 表演
+  _layer: L2
+- id: method_status
+  scope: 表演方法
+  name: Status 是做的不是身份的
+  source: ksr-director-plus/references/acting_craft.md:54「Status 是做的不是身份的」 ＋ ksr-director-plus/SKILL.md:46「Status（高 status 动作清单·最有戏的是 status 断裂·最吓人的话最轻声说）」
+  ask: '判断这一段有没有用动作表现地位关系（不是靠台词说「我是老板」）：
+
+    高 status 动作：头不动／动作慢／注视长／答前停顿／占空间／碰别人的东西
+
+    低 status 动作：小动作多／自摸头发／碎语／填充笑
+
+    最关键的是 status 断裂：老板露一秒怕、下属突然不笑了——断裂点＝镜头该给的地方。
+
+    判断：
+
+    ① 有没有写清谁在这场戏里 status 高、谁低？靠什么动作表现？
+
+    ② 有没有 status 断裂（更值钱）？
+
+    ③ 两人的动作层次是否一致（不能一个克制一个浮夸，除非那正是设计）？
+
+    单人镜或无地位关系时判「不适用」。
+
+    '
+  fail_hint: 地位靠台词说而非动作表现；或两人动作层次不搭
+  verify: null
+  spec: 表演
+  _layer: L2
+- id: fight_action_chain
+  scope: 打戏
+  name: 动作链因果完整
+  source: fight-video-create/flows/01-完整模式.md:23「重要转折来自已经建立的条件；避免无因复位和对手排队」 ＋ fight-video-create/SKILL.md:103「交付战斗剧情、动作链、空间调度、动作分镜及其诊断」 ——「动作链每一环必须有因果（从哪来→打到哪→结果怎样）」为【推论】，技能说明了要维护因果但未给出逐环检查条款
+  ask: '逐个动作检查因果链：每个动作有没有「起手 → 过程 → 结果」三段？
+
+    起手＝哪只手/哪个部位、从什么姿态开始
+
+    过程＝朝哪动、怎么动（直线/弧线/从上往下）
+
+    结果＝打到哪、对方怎么反应、自己落到什么姿态
+
+    只有「他挥剑」这种没有起手与结果的，判不通过。
+
+    '
+  fail_hint: 动作只有名字没有因果——模型会演成挥手
+  verify: null
+  spec: 打斗
+  _layer: L2
+- id: fight_hit_reaction
+  scope: 打戏
+  name: 受击必须有反应
+  source: 工具推论（无技能原文对应）——fight-video-create 全库（SKILL.md + flows/）未找到「受击必须有反应」的原文条款。 最接近的是 flows/01-完整模式.md:23「维护整场的…伤势…状态；重要转折来自已经建立的条件」，但那是状态维护，不是受击反应。 ＋ 间接出处：ksr-director-plus/references/acting_craft.md:109「情绪必须有成本」（同一条物理因果观：打击必须有可见代价）
+    → 本条为【工具·推论】，需实测验证。
+  ask: '每一次命中，被打的那一方有没有反应？反应要写三样：
+
+    ① 受力点（被打到哪）
+
+    ② 身体位移（后退多少、哪个方向、重心怎么变）
+
+    ③ 后续动作（倒地/踉跄/反手）
+
+    只说「被击中」而无反应的，判不通过。
+
+    '
+  fail_hint: 打完人就站着不动——打戏成了对着空气挥拳
+  verify: null
+  spec: 打斗
+  _layer: L2
+- id: fight_spatial_logic
+  scope: 打戏
+  name: 打戏空间调度
+  source: fight-video-create/flows/01-完整模式.md:23「组织动作与镜头时维护整场的空间轴线、距离、站位、持物、伤势和能力状态。重要转折来自已经建立的条件；避免无因复位和对手排队」 ＋ fight-video-create/SKILL.md:103「交付战斗剧情、动作链、空间调度、动作分镜及其诊断」
+  ask: '判断打斗的空间关系：
+
+    ① 两人起手时相距多远、面朝哪？
+
+    ② 每一击之后距离怎么变（拉近/拉开/换位）？
+
+    ③ 机位在这个动作空间里的位置——会不会被动作甩出画框？
+
+    ④ 有没有用到环境（桌子、墙、地面）？
+
+    距离变化不清、或机位跟不上动作的，判不通过。
+
+    '
+  fail_hint: 空间关系混乱——打起来观众看不出谁在哪
+  verify: null
+  spec: 打斗
+  _layer: L2
+- id: fight_camera_follow
+  scope: 打戏
+  name: 镜头跟得上打斗
+  source: 工具推论（无技能原文对应）——fight-video-create 明确边界「提示词生成、改写、加固、适配与生成参数不属于本 Skill」（SKILL.md:103）， 所以「镜头跟得上打斗」这条不在它的交付范围内，全库无此条款。 ＋ 间接出处：ksr-director-plus/references/ksr_principles.md:30「每镜三层」与原则 25「机位物理反推」（镜头能不能拍到打在判断该镜几何时已覆盖）
+    → 本条为【工具·推论】，需实测验证。
+  ask: '按分镜的景别与机位，判断这个镜头能不能跟住动作：
+
+    大动作（翻越、横跨、翻滚）在 CU/MCU 下会甩出画框；
+
+    快招（连续三击）在 WS 下会看不清。
+
+    景别与动作幅度不匹配的，判不通过，并给出该用哪个景别。
+
+    '
+  fail_hint: 景别与动作幅度不匹配——要么看不清要么甩出画
+  verify: null
+  spec: 打斗
+  _layer: L2
+- id: act_business_interrupt
+  name: 被打断时，手里的活停在半空
+  scope: Business
+  owner: L2
+  spec: 表演
+  source: ksr-director-plus/references/acting_craft.md:38｜ksr-director-plus/references/acting_craft.md「一、表演五支柱」Business
+  ask: '本段有人被打断／被一句话打断动作时，有没有写**手里正在做的事停在哪**（例：`the chopsticks stop 10 cm below the chin, the food still on them`）？
+
+    技能原文：被打断时手里的活停在半空，是最强的重音。
+
+    只写「愣住／停下」而不写手里那件东西停在哪 → 判不通过。'
+  _layer: L2
+- id: act_relevant_parts_only
+  scope: 演出
+  name: 只写角色实有且镜头相关部件
+  source: skills/h3-realtime-toon-cgi/SKILL.md:15「仅选当前角色实际具有且镜头相关的部件」
+  ask: '视频提示词是否只写了该角色设定中实际具备、且本镜头运动相关的部件，没有编造不存在的结构？
+
+    '
+  fail_hint: 删掉设定里没有的部件，例如凭空加的披风或第二对机械臂。
+  _layer: L2
+- id: act_joint_and_deform
+  scope: 演出
+  name: 活动部件受力五要素
+  source: skills/h3-realtime-toon-cgi/SKILL.md:15「判断连接点、支撑、刚柔程度、驱动力和可见形变」
+  ask: '每个活动部件是否写明了连接点、支撑方式、刚柔程度、驱动力与可见形变这五项？
+
+    '
+  fail_hint: 给发束或衣摆补连接点与受力方向，例如 hair clip anchored at temple, strands swing at 0.4s。
+  _layer: L2
+- id: act_contact_shading_shift
+  scope: 演出
+  name: 动作处的光影与二级运动响应
+  source: skills/h3-realtime-toon-cgi/SKILL.md:15「以及对应的明暗、反射和二级运动怎么变化」
+  ask: '急停、接触或落脚所在的分镜，是否写了该时刻对应的明暗、反射与二级运动变化？
+
+    '
+  fail_hint: 在接触帧补一句过冲回摆，例如 coat hem overshoots then snaps back, specular streak shifts。
+  _layer: L2
+- id: act_static_final_pose
+  scope: 演出
+  name: 静态图写定格姿态与接触
+  source: skills/h3-realtime-toon-cgi/SKILL.md:15「静态图写最终姿态、接触和褶皱」
+  ask: '静态单图的提示词是否写了最终定格姿态、接触点与受力褶皱？
+
+    '
+  fail_hint: 把静态图里的动作过程句改成定格描述，并补接触点与褶皱。
+  _layer: L2
+output_format: "  逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；\n  **不要引用证据原文**。通过/不适用只写判定；不通过必须给两个字段：\n    ｜ 缺失：<缺什么，≤15 字> ｜ 改法：「<能直接粘进提示词的一句英文；指名写哪个主体/哪个数值>」\n  引不出原文写「无证据」并按不通过处理；改法不许写「补充细节」「写清楚些」这类空话。\n\
+  \  1. 【空间摆位是否自洽】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  2. 【俯视空间演算与调度图】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  3. 【谁在画框内】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  4. 【机位能拍到谁（按焦段与距离算）】<通过/不通过/不适用>\
+  \ ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  5. 【场景状态八要素齐全】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  6. 【角色与环境共享光向】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  7. 【行为动机要可读】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n\
+  \  8. 【相邻拍要接得上（因果/回应）】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  9. 【每个角色的目标与赌注】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  10. 【台词与身体要偏离（潜台词）】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  11. 【身体节奏与开放度（补齐四参数）】<通过/不通过/不适用>\
+  \ ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  12. 【动作必须可量化】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  13. 【禁抿嘴】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  14. 【被打断时手里的动作停半空】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n\
+  \  15. 【反应不早于对方台词后半】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  16. 【眼睛要有任务】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  17. 【身体重心与呼吸】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  18. 【情绪必须物理分解】<通过/不通过/不适用>\
+  \ ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  19. 【倾听者要有反应】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  20. 【表情连续过渡】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  21. 【情绪节奏与四味】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  22.\
+  \ 【单调战术（每 2-4 拍换战术）】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  23. 【手势不能只是复制词义】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  24. 【威胁不能预告】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  25. 【死停顿】<通过/不通过/不适用> ｜\
+  \ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  26. 【拍「刚刚」，不拍「正在」】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  27. 【注意力指向 = 故事方向】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  28. 【距离即戏剧（用米写）】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n\
+  \  29. 【Status 是做的不是身份的】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  30. 【动作链因果完整】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  31. 【受击必须有反应】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  32. 【打戏空间调度】<通过/不通过/不适用>\
+  \ ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  33. 【镜头跟得上打斗】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  34. 【被打断时，手里的活停在半空】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  35. 【只写角色实有且镜头相关部件】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n\
+  \  36. 【活动部件受力五要素】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  37. 【动作处的光影与二级运动响应】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  38. 【静态图写定格姿态与接触】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n"

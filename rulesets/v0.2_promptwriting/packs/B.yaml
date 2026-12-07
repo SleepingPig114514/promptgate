@@ -1,0 +1,893 @@
+unit: B 拍摄（分镜＋配音＋可见集）
+layer: B 拍摄
+layer_desc: 拍摄（分镜＋配音＋可见集）
+members:
+- L4
+- L3
+- L5
+applies_if: always
+items:
+- id: sb_camera_five
+  scope: 几何与机位
+  name: 机位五数写死
+  source: h3-prompt-writing/SKILL.md:131「一记硬切 ＋ 机位三数（水平方位角／俯仰角／机位高度）」 ＋ h3-prompt-writing/SKILL.md:164「承重句＝机位三数、焦段与机位距离、露出限制、运动三件、数量封口句——这些是验证过才留下的，不是描写冗余」 ＋ 用户准则：可归因要求（水平角/俯仰角/高度三个数都要写死，写错看片能指着说「该 20 度你写成
+    45」）
+  ask: '每个 [Shot] 是否写清五项？
+
+    ① 水平方位角：与场景某条线成多少度，或 dead centre on <Subject N>
+
+    ② 俯仰角：tilted N degrees up/down，或 eye level
+
+    ③ 高度：镜头在什么高度（眼平／胸高／腰高／具体米数／低于头部）
+
+    ④ 距离：距主体或距桌边多少米
+
+    ⑤ 焦段：多少 mm
+
+    逐镜列出五项，缺哪项写「缺」。
+
+
+    同时查自相矛盾：
+
+    · eye level 与 tilted N degrees down 同时出现（eye level 就是 0 度，不能再俯）
+
+    · 水平方位角与"正对/侧身"的描述冲突
+
+    · 距离与景别不匹配（3.2 米写 MCU）
+
+    '
+  fail_hint: 五项缺一不可；有矛盾项必须指出
+  verify:
+    require_all:
+    - name: 水平方位
+      pattern: (?i)(dead cent(?:re|er)|front[ -]on|facing|\d+\s*degrees?\s*(?:to|off|from)|成\s*\d+\s*度|度夹角|正右方|正前方)
+    - name: 俯仰
+      pattern: (?i)(tilt\w*\s*\d+\s*degrees?|eye level|high angle|low angle|overhead|仰\s*\d+\s*度|俯\s*\d+\s*度|平视)
+    - name: 高度
+      pattern: (?i)(eye level|waist height|chest height|knee height|\d+(?:\.\d+)?\s*metres? (?:high|up|above)|sits? (?:below|above) the head|below the head|above the head|低于头部|高于头部|腰部高度|齐胸|齐眉)
+    - name: 距离
+      pattern: (?i)(\d+(?:\.\d+)?\s*met(?:re|er)s?\b|\d+(?:\.\d+)?\s*米)
+    - name: 焦段
+      pattern: (?i)(\d{2,3}\s*mm)
+  spec: 空间
+  _layer: L4
+- id: geo_frame_fit
+  scope: 几何与机位
+  name: 机位能否装下写到的动作
+  source: tools/framing_calc.py（视场角→可见宽度→能装几个主体） ＋ ksr-director-plus/references/ksr_principles.md:100「原则 25」第三步：机位物理反推
+  ask: '读上游上下文「【脚本已算好的机位数字】」段里本镜的画框高度区间与覆盖米数（已含 脚/地面 0.0 m、膝 0.45、腰 1.0、胸 1.3、头顶 1.7 的逐个对照），核对正文写到的动作与身体部位有没有落出画框。
+
+    必须给出算出来的数字（覆盖多少米、主体占画面百分比）。
+
+    '
+  fail_hint: 主体尺寸/动作落点超出覆盖范围
+  verify: null
+  spec: 空间
+  _layer: L4
+- id: geo_visible_action
+  scope: 几何与机位
+  name: 写的动作这个景别拍不拍得到
+  source: ksr-director-plus/references/ksr_principles.md:100「原则 25 俯视空间演算」三步：三维搭景→二维投影→机位物理反推 ＋ h3-prompt-writing/SKILL.md:296「控制粒度」：可数、可量、可指认的写死
+  ask: '正文写了哪些动作？逐条判断动作发生的高度与位置，是否落在该景别的画面内。
+
+    注意：CU/ECU 只到面部与上胸，桌面高度、腰部以下、脚下都会出画。
+
+    举例：50mm／1.2 米、16:9 → 竖向约 0.49 米；坐姿眼高 1.2 米时画框约覆盖 0.95–1.45 米，
+
+    桌面 0.75 米在画框下沿之外。
+
+    逐条给结论，并指出要装下它该怎么改（退多远／换什么焦段／改什么俯仰）。
+
+    '
+  fail_hint: 动作发生在画面覆盖范围之外
+  verify: null
+  spec: 空间
+  _layer: L4
+- id: geo_cu_overload
+  scope: 几何与机位
+  name: 景别越紧动得越少
+  source: ksr-director-plus/references/acting_craft.md:114「CU过载 | 特写还做全脸戏 | 景别越紧动得越少：只有眼和思想」 ＋ ksr-director-plus/references/acting_craft.md:123「CU上一个干净情绪没有矛盾读作合成」
+  ask: '先读脚本给的画幅覆盖与机位五数（上游上下文「【脚本已算好的机位数字】」），据此确定本镜真实景别，再判：正文写的动作数量与幅度是否超过这个景别能看清的上限？
+
+    CU/ECU 下同时写三四件事就看不全；MLS 及以上可以装多点但细节看不清。
+
+    超载就判不通过，并指出哪些动作该删或挪到别的镜。
+
+
+    **景别以机位五数为准**：先看该镜的距离／焦段／画框覆盖（上游上下文里有脚本算好的米数），再判是不是真的 CU。3.0 m 以上、35 mm 的镜头一律按 MLS 处理，不得按 CU 判「装不下微动作」。
+
+    **以下不算过载**：嘴角的一次动作、一次咀嚼、一次抬眼——这些在 MLS 上可作为「细节看不清」被容忍，除非该镜只剩这些微动作、没有任何可看的主动作。'
+  fail_hint: 写了这个景别看不清的动作数量
+  verify: null
+  spec: 空间
+  _layer: L4
+- id: sb_axis
+  scope: 几何与机位
+  name: 轴线是否一致
+  source: ksr-director-plus/references/ksr_principles.md:104「原则 26 九宫格焦点交点+轴线同侧铁律」 :105「一场戏内所有机位站轴线同一侧，特写镜也要先锚定机位侧再拍——180度越轴=观众方向感崩塌」 ＋ cinema-director/references/29_调度图圣经 §一 要素 5（轴线：180°线用点线画出，机位纪律标注在图上）
+  ask: "判断相邻两镜有没有跳轴。步骤：\n① 先看前镜有没有在画面里确立两人的左右关系。若前镜是单人正打、另一人只在画外，\n   则前镜并没有确立左右关系，后镜不存在「翻转」的问题。\n② 若前镜确立了左右，检查后镜的主体左右顺序是否与前镜一致。\n③ 检查机位变化是否跨过两人之间的连线（180° 线）。\n注意：正文里写 different axis 不等于越轴——要判的是实际机位关系。\n\
+    但若正文写了 different axis 这类字样，即使实际没越轴，也可能被生成模型理解成越轴，\n这种情况要单独指出「措辞有歧义」。\n单镜或无人物关系时判「不适用」。\n"
+  fail_hint: 后镜主体左右顺序与前镜相反，且前镜已确立左右关系
+  verify: null
+  spec: 机位构图
+  _layer: L4
+- id: cam_no_profile_90
+  scope: 几何与机位
+  name: 禁纯侧面 90°
+  source: ksrsdv7/SKILL.md:193「禁纯侧面90°构图，全部3/4角度或斜侧角度」
+  ask: '逐镜检查机位与主体的夹角：
+
+    写「纯侧面」「profile shot」「90 degrees to the subject」→ 判不通过。
+
+    合格：3/4 角度或斜侧角度（约 20-70 度之间）。
+
+    写成 dead centre / front-on 是可以的，唯独纯 90 度侧面是禁区。
+
+    '
+  fail_hint: 纯侧面 90°——模型会给出扁平的剪影式构图
+  verify: null
+  spec: 机位构图
+  _layer: L4
+- id: comp_three_layers
+  scope: 构图
+  name: 三层画面是否真的三层
+  source: ksr-director-plus/references/ksr_principles.md:30「原则 6 每镜三层：前景虚焦+画面焦点+背景虚焦，写死内容」 ＋ ksr-director-plus/SKILL.md:33／:60／:75（三层写死的三处重复强调） ＋ h3-prompt-writing/references/cinematic-shot-doctrine.md:28「前景必须有层次（草穗、栏杆、肩膀、玻璃）；前景虚化制造「透过什么在看」」
+  ask: '正文是否真的写出三层：前景（虚焦的物件：杯沿／肩／栏杆／草穗）、
+
+    焦点层（主体）、背景（虚焦的环境）？分别引前景句、焦点句、背景句。
+
+    如果 foreground 与 background 形容的是同一个东西，或者只有两层，判不通过。
+
+    景别 MCU 及以下时前景可以只是虚焦的肩或餐具，仍要存在。
+
+    '
+  fail_hint: 三个词都有但指的是同一个东西——实际只有一层
+  verify: null
+  spec: 机位构图
+  _layer: L4
+- id: comp_ratio
+  scope: 构图
+  name: 主体占比与负空间
+  source: h3-prompt-writing/references/cinematic-shot-doctrine.md:29「主体占画面 40–60%，留 30–50% 负空间，默认不居中（除非故意对称）」
+  ask: '判断三件事：
+
+    ① 主体占画面比例是否在 40-60%（凭描述估算，给出百分比）？
+
+    ② 负空间是否留出 30-50%？在画面的哪一侧？
+
+    ③ 前景有没有层次（虚焦物件在前）？
+
+    只写「居中」「特写」而不给比例与层次的，判不通过。
+
+    '
+  fail_hint: 主体占满整幅、没有前景层次、没有负空间
+  verify: null
+  spec: 机位构图
+  _layer: L4
+- id: comp_design
+  scope: 构图
+  name: 构图是否服务叙事
+  source: h3-prompt-writing/references/cinematic-shot-doctrine.md:58-64「情绪→镜头（先定情绪，再选组合）」表 （孤独＝负空间+背对/剪影+低饱和；不安＝荷兰角+强对比+深阴影；权力＝仰角+对称+顶光+深焦；亲密＝浅景深+近景+柔光；纪实＝手持+自然光+颗粒）
+  ask: "这个构图是为了什么？判断：\n① 构图形式（居中/偏左/偏右/对角/对称）与要传达的东西是否匹配？\n   （权力＝仰角＋对称＋顶光；孤独＝负空间＋背对或剪影；不安＝荷兰角＋强对比）\n② 有没有该用某种构图而没用（比如一个孤立的人却给了居中满幅）？\n构图与叙事意图相悖，判不通过。\n"
+  fail_hint: 构图与这场戏要传达的东西相反
+  verify: null
+  spec: 机位构图
+  _layer: L4
+- id: comp_visual_hook
+  scope: 构图
+  name: 视觉钩子三眼序列
+  source: ksrsdv7/SKILL.md:179「### Visual Hook三眼序列：观众视线路径」 :181「每镜设计观众观看顺序——第一眼（最亮/最独特形状，通常=角色Attention对象）→第二眼（人物）→第三眼（环境）→最后发现（情绪）。序列从「钩住」走向「读懂」，与三层画面+错峰0.2s配合：前景虚焦先入眼，焦点层承载Attention。」 ＋ ksrsdv7/references/moment-attention.md（完整英文句式库）
+    ※ 更正：此前版本误标为「工具推论·查不到原文」，是错的——原文一直在 ksrsdv7:179，是当时没查到。
+  ask: '这一镜有没有设计观众的观看顺序（三眼序列）：
+
+    第一眼＝最亮或最独特形状的东西（通常就是角色的注意力对象）
+
+    第二眼＝人物
+
+    第三眼＝环境
+
+    最后＝情绪（前面三眼铺完之后观众才发现的那个东西）
+
+    判断：
+
+    ① 正文有没有写出「第一眼看到什么」（最亮/最独特）？
+
+    ② 三眼顺序是从「钩住」走向「读懂」，还是全平（没主次）？
+
+    ③ 前景虚焦有没有先入眼、焦点层承载注意力？
+
+    三眼全平、没有先后主次，判不通过。
+
+    '
+  fail_hint: 画面没有视觉钩子——观众第一眼不知道看哪
+  verify: null
+  spec: 机位构图
+  _layer: L4
+- id: cut_separate
+  scope: 构图
+  name: 切点与叙事断点必须错开
+  source: ksr-director-plus/references/ksr_principles.md:121-123「原则 30 硬切切点两型：关键词切反应+动作接力切」 :122「切点选择二分法：①关键词切反应镜——台词关键词落地瞬间切听者；②动作接力切——动作起点在A镜、落点在B镜，动作本身做剪辑缝合线」 :123「切点不是「镜头该换了」的技术动作，是注意力的跳转指令」
+  ask: '找出所有切点（[Shot 2] 及之后的每一处切换），判断：
+
+    切点落的那一拍，与叙事断点（一个动作完成、一件事做完了）是不是同一个点？
+
+    如果切点正好切在「事情刚做完」那一拍，等于用切换代替了收尾，判不通过。
+
+    正确做法：切点落在动作还在进行的那一拍（the cut lands while that turn is still moving）。
+
+    单镜无切点时判「不适用」。
+
+    '
+  fail_hint: 切点与叙事断点重合——用切换代替收尾，动作会被切碎
+  verify: null
+  spec: 机位构图
+  _layer: L4
+- id: cut_landing
+  scope: 构图
+  name: 切点要写明落点
+  source: ksr-director-plus/references/ksr_principles.md:122「动作接力切——动作起点在A镜、落点在B镜（伸手→开罐/放箱→落箱），动作本身做剪辑缝合线」 ＋ h3-prompt-guide/SKILL.md:134「§3.1 镜头与转场：无时间轴」
+  ask: '每个切点是否写明它落在哪一拍（cuts on X / the cut lands while Y）？
+
+    只写「硬切」而不说切在哪一拍的，判不通过。
+
+    并检查：写的落点与正文的动作描写是否一致（不能一边说切在转头，正文却没写转头）。
+
+    '
+  fail_hint: 切点没写落点，或落点与正文动作对不上
+  verify: null
+  spec: 机位构图
+  _layer: L4
+- id: shot_one_thing
+  scope: 构图
+  name: 一镜一事
+  source: h3-prompt-writing/references/cinematic-shot-doctrine.md:21「三、一镜一事」 :23「一个核心动作、一个主运镜，动作路径可追踪：从哪进画 → 怎么动 → 落到哪（蛇从右入画→直冲→扑空沿左下入草）。写不出这条路径，就是没设计。」 ＋ h3-prompt-writing/SKILL.md:105「一镜一件事」
+  ask: '这一镜有几个核心动作、几个主运镜？
+
+    判据：一个核心动作 ＋ 一个主运镜。两件大事挤在一镜里 → 判不通过。
+
+    再查动作路径能不能追踪：从哪进画 → 怎么动 → 落到哪。
+
+    写不出这条完整路径（只有「他打了一下」）→ 判不通过。
+
+    '
+  fail_hint: 一镜多事，或动作路径写不出（没设计）
+  verify: null
+  spec: 机位构图
+  _layer: L4
+- id: shot_opening_frame
+  scope: 构图
+  name: 开场构图避雷
+  source: h3-prompt-guide/SKILL.md:141「### 3.2 开场构图避雷」 :143「开场禁止"两人面对面站立""正对镜头并排而立"这类死板对称构图」 :144「优先用：低角度 / 高角度、前景遮挡、浅景深焦点偏移、斜向纵深、局部特写切全貌、运动中的抓拍构图」
+  ask: '如果这一段是 [Shot 1]（开场镜），检查构图是不是踩了雷：
+
+    写「两人面对面站立」「正对镜头并排而立」这类死板对称 → 判不通过。
+
+    合格的开场要有：低/高角度、前景遮挡、浅景深焦点偏移、斜向纵深、局部特写切全貌、运动中的抓拍——至少一项。
+
+    '
+  fail_hint: 开场死板对称——第一眼就廉价
+  verify: null
+  spec: 机位构图
+  _layer: L4
+- id: shot_size_adjacent_ban
+  scope: 构图
+  name: 相邻镜景别禁区
+  source: ksrsdv7/SKILL.md:189「相邻镜景别禁区：中景后禁接中景或中近景——相似景别相邻切换=生硬，绝对禁区；相邻镜景别必须落在可区分档位，情绪递进段用连续跨档收紧（中近→近→特写）」
+  ask: '先看这一对相邻镜是不是同一机位续接（正文或镜头表写明 same camera position / 续接 / 不换机位）：是 → 这一对跳过，同景别续接是设计，不算违规。
+
+    其余相邻两镜：中景后接中景 或 中景后接中近景 → 判不通过（相似景别相邻切换＝生硬，绝对禁区）。
+
+    合格：相邻两镜的景别必须落在可区分的档位（跨档）。
+
+    情绪递进段可以是连续跨档收紧（中近→近→特写），但每一档要能看出来不同。
+
+    '
+  fail_hint: 相邻镜景别太像——剪起来会“跳”
+  verify: null
+  spec: 机位构图
+  _layer: L4
+- id: shot_change_two
+  scope: 构图
+  name: 每镜至少改变两项
+  source: ksrsdv7/SKILL.md:188「每镜至少改变2项：shot function / size / angle / move」
+  ask: '逐对检查相邻两镜：这一镜相对前一镜，改变了哪几项？
+
+    四项可选：镜头的职能（shot function）／景别（size）／角度（angle）／运镜（move）。
+
+    只改一项或一项没改 → 判不通过（等于同一个镜头拍了两遍）。
+
+    '
+  fail_hint: 相邻镜差别太小——观众看不出换了个镜头
+  verify: null
+  spec: 机位构图
+  _layer: L4
+- id: sb_action_timing
+  scope: 分镜
+  name: 分镜动作时刻
+  source: skills/h3-realtime-toon-cgi/SKILL.md:15「分镜段交代何时抬头、落脚、急停或发生接触」
+  ask: '每个分镜是否交代了抬头、落脚、急停或接触发生的具体时刻？
+
+    '
+  fail_hint: 给每个动作补时间点，例如 00:02 heel lands。
+  _layer: L4
+- id: sb_static_single_shot
+  scope: 分镜
+  name: 静态图单分镜
+  source: skills/h3-realtime-toon-cgi/SKILL.md:39「单图使用一个静态分镜」
+  ask: '静态单图是否只写了一个静态分镜，没有拆成多个镜头？
+
+    '
+  fail_hint: 把静态图的多镜头合并成一个 [Shot 1] 定格描述。
+  _layer: L4
+- id: voice_timbre_7
+  scope: 配音组
+  name: 音色 7 项
+  source: h3-prompt-guide/SKILL.md:191「§3.7 对白、演唱、画外音、跨切、屏显文字」 「说话人首次出现时给出可稳定识别的音色信息（年龄、性别、是否在画内、音高、音色、语速、口音），写在 <d> 外；<d> 内只放语言标签与原始台词」 ＋ h3-prompt-guide/SKILL.md:196「同一角色跨段必须共用同一个 <Audio N>，否则同一人在两段里是两把嗓子」
+  ask: "检查台词的音色描述是否覆盖七项：① 年龄 ② 性别 ③ 是否画内 ④ 音高\r\n⑤ 音色质感 ⑥ 语速 ⑦ 口音。逐项判「有／无」并引原句，缺项列出缺哪几项。\r\n并判断：这套音色是否贴合人物身份（孩子不会用中年低音）。\r\n本条特有：若已挂参考音频 `<Audio N>`，音色以音频为准，文字只补语气与「是否画内」，不要自造与音频冲突的年龄／音高细节；同时确认 `<Audio\
+    \ N>` 已绑到具体说话人。"
+  fail_hint: 缺：年龄／性别／画内外／音高／音色／语速／口音
+  verify:
+    require_any:
+    - name: 音色描述
+      pattern: (?i)(voice|pitch|timbre|tone|accent|pace|young|old|female|male|mid[- ]range)
+  spec: 配音
+  _layer: L3
+- id: voice_dialogue_fit
+  scope: 配音组
+  name: 台词贴不贴人物
+  source: screenplay-dialogue-derivation/SKILL.md:50「一、三步推导（每一句之前走完）」 ＋ screenplay-dialogue-derivation/SKILL.md:30「每幕有一个情感基调，台词方向必须与它一致——写之前去读那一格，不要凭印象定调」 ＋ screenplay-dialogue-derivation/SKILL.md:19「只走前者：写出一版「对但闷」的台词（动机全对，听着像说明书）」
+  ask: '逐个说话人判断：这段台词是否像这个人会说的话？
+
+    ① 用词与身份相符 ② 话里有没有潜台词 ③ 有没有该说而没说的
+
+    ④ 与说话人此前的行为是否一致 ⑤ 台词之间有没有接上（问句要有答）
+
+    '
+  fail_hint: 台词像剧本说明文，人在报信息而不是在说话
+  verify: null
+  spec: 配音
+  _layer: L3
+- id: voice_sentence_end
+  scope: 配音组
+  name: 句尾走向
+  source: ksr-director-plus/references/acting_craft.md:71「声音档案：音高/质感/语速/习惯（「句尾总往下掉，像懒得说完」）」
+  ask: '每一句台词都必须交代句尾往哪走：
+
+    往下掉（falls at the end）＝陈述、认命、压住情绪
+
+    往上抬（lifts at the end）＝疑问、不服、挑事
+
+    平着收（flat at the end）＝冷淡、机械
+
+    全篇没有一句交代句尾走向，判不通过。逐句检查，指出哪句缺。
+
+    注意：「lands」这类节奏词不能替代句尾走向。
+
+    '
+  fail_hint: 未写句尾往哪走——不写就只有音色没有语气
+  verify:
+    require_any:
+    - name: 句尾走向
+      pattern: (?i)(falls? at the end|lifts? at the end|rises? at the end|drops? at the end|flat at the end|sentence ends? (?:flat|up|down)|trails? off)
+  spec: 配音
+  _layer: L3
+- id: voice_breath
+  scope: 配音组
+  name: 气口
+  source: ksrsdv7/SKILL.md:268「每句话结束留 0.3 秒气口」 ＋ ksrsdv7/references/camera_language.md:191「对话 clip：环境音+动作音+台词，每句结束留 0.3s 气口」
+  ask: '台词之间有没有留气口？检查是否写了：说话前吸一口气／说完后停一拍／两句之间留空。
+
+    完全没有气口描述，判不通过。注意：写了 talks without a break 这类「不停顿」是反向的，也判不通过。
+
+    '
+  fail_hint: 未写气口——台词会连成一片，没有呼吸
+  verify:
+    require_any:
+    - name: 气口
+      pattern: (?i)(a beat (?:after|before)|leaves? a breath|breath (?:before|after)|pause (?:after|before)|breath is drawn|draws? a breath|停一拍|气口)
+  spec: 配音
+  _layer: L3
+- id: voice_three_beats
+  scope: 配音组
+  name: 对白三拍
+  source: ksrsdv7/SKILL.md:254「对白三拍+AU分工律（带台词镜必过）」
+  ask: '每句关键台词是否有「拍」：
+
+    开口前（pre-line：吸气／吞咽／抬眼）
+
+    说话中（during：重音落哪个词、语速变化）
+
+    说完后（post-line：停住／锁凝／呼气）
+
+    三拍至少要有两拍；只有台词本体而无前后的，判不通过。
+
+    '
+  fail_hint: 只有台词本体，没有开口前的准备与说完后的停顿
+  verify: null
+  spec: 配音
+  _layer: L3
+- id: voice_jcut
+  scope: 配音组
+  name: 跨切声音延续（J-Cut）
+  source: ksrsdv7/SKILL.md:266「J-Cut：声音可从上一场景延续到画面切换后；切点设在开口瞬间（词音跨点）」 ＋ ksrsdv7/references/camera_language.md:192「J-Cut：声音从上一场景延续到画面切换后；切点设在开口瞬间，词音跨点」 ＋ ksr-director-plus/references/ksr_principles.md:74「拆条点选自然节拍（掌声/台词收口），J-Cut
+    缝合」
+  ask: '画面切了，声音有没有跨切延续？检查：
+
+    ① 有没有一处声音从前一镜延续到后一镜（画外声先到／画内声拖过去）？
+
+    ② 台词归属有没有双绑定（这句是谁说的、他当时在画内还是画外）？
+
+    ③ 段边界与镜切点是不是对齐的？
+
+    全段没有任何跨切设计判「不适用」；有但不写清归属的判不通过。
+
+    '
+  fail_hint: 声音与画面各切各的，或台词不知谁说的
+  verify: null
+  spec: 配音
+  _layer: L3
+- id: voice_quiet_threat
+  scope: 配音组
+  name: 最轻的声音说最狠的话
+  source: ksr-director-plus/references/acting_craft.md:59「声音档：最吓人的话最轻声说（喊叫是弱者的货币）；停顿是事件不是洞（里面得有事：评估/决定/拒答）；真实语音有杂质（打断/半词/重复/没说完——完美句子杀死街头真实）」 ＋ ksr-director-plus/SKILL.md:46「Status（高status动作清单·最有戏的是status断裂·最吓人的话最轻声说）」
+  ask: '检查台词音量与内容的匹配：
+
+    ① 最有杀伤力的话，是不是用最轻的声音说的？（喊叫是弱者的货币）
+
+    ② 有没有把该压住的话写成喊出来的？
+
+    ③ 停顿有没有被当成「洞」来填（真正的停顿里应该有事：评估／决定／拒答）？
+
+    如果全篇台词音量都一个档，或把狠话写成吼，判不通过。
+
+    '
+  fail_hint: 狠话用吼的——喊叫是弱者的货币，压着说才吓人
+  verify: null
+  spec: 配音
+  _layer: L3
+- id: voice_silent_mouth
+  scope: 静默者
+  name: 无台词者写正嘴状态
+  source: ksrsdv7/SKILL.md:243「3. 没台词的人写正嘴状态：「嘴唇静止」「颌闭合在听」——没标记的嘴=模型可能让它说话」 ＋ ksrsdv7/SKILL.md:258「抿嘴禁律（实测）：亚洲角色禁AU24/23及「抿嘴/双唇压成一线/嘴唇抿了一下」类唇挤压描写——模型过度执行成欧美式唇周皱纹」 ＋ ksr-director-plus/references/acting_craft.md:63「抿嘴——任何角色、任何镜、任何层面都不用这个动作。说话前的预备拍用：停拍本身/吸气/视线转移/下巴微动作替代」
+  ask: '画内有几个会说话的人？其中谁在这段没有台词？
+
+    没有台词但在画内的人，必须写了**看得见的嘴部状态**（lips stay closed / mouth closed / jaw still / 嘴唇静止 / 颌闭合在听）。
+
+    **以下写法一律不算，出现这些而别无其他，直接判不通过**：
+
+    does not speak / no sound / says nothing / silent / 不说话 / 没说话 / 沉默 / does not open the mouth。
+
+    理由：这些是「否定」，模型不执行否定；它要的是正面描述那张嘴在做什么。
+
+    如果画面里只有一个人形主体，判「不适用」。'
+  fail_hint: 画内有人不该说话却没标——没标记的嘴会被模型说台词
+  verify:
+    require_any:
+    - name: 正嘴状态
+      pattern: (?i)(lips?[^.]{0,24}closed|jaw (?:is )?closed|jaw still|mouth (?:stays )?closed)
+  spec: 配音
+  _layer: L3
+- id: voice_offscreen_lips
+  scope: 画外音
+  name: 画外音时画内那张嘴必须保持闭合
+  source: h3-prompt-guide/SKILL.md:200「旁白式画外音 → says in an off-screen voiceover，并在该 <d> 块之后必须说明画面里对应的那个人嘴唇保持闭合（The lips of <Subject 1> stay closed through the whole line.）」＋ ksrsdv7/SKILL.md:243「没台词的人写正嘴状态：嘴唇静止／颌闭合在听」
+  ask: "本段有没有画外音——说话人在画外或不在这一镜，用 <d> 标了台词？\n① 有：该 <d> 之后，有没有对**画内那个露面的人**写一句看得见的闭嘴事实\n   （the lips of <Subject N> stay closed through the whole line / 嘴唇闭合 / 下颌不动）？\n② 只写了 does not speak / 不说话 / silent\
+    \ 这类**否定句** → 判不通过（模型不照做否定句）。\n③ 画内有两张及以上脸，却没写清谁在说、谁的嘴闭着 → 判不通过。\n④ 全段没有画外音 → 判「不适用」。\n\n推荐写法只用状态，不用挤压动词：the lips stay closed / the mouth closed / the jaw still。禁止写成 presses the lips / seals the lips（撞禁抿嘴）。"
+  fail_hint: 画外的话被画内那张脸说了——没写闭嘴事实，模型会把声音绑给看得见的脸
+  verify:
+    require_any:
+    - name: 画内闭嘴事实
+      pattern: (?i)(lips of <Subject \d+>[^.]{0,80}closed|mouth[^.]{0,40}closed|jaw still)
+  spec: 配音
+  _layer: L3
+- id: voice_audio_bind
+  name: 声线必须绑到说话人（Audio N ↔ Subject N）
+  scope: 配音组
+  owner: L3
+  spec: 配音
+  source: h3-prompt-guide:203,258（<Audio N> 绑说话人）＋ comfy_extras/nodes_minimax_h3.py:361-366（参考音频整段编码进 audio_latent，无「只取音色」开关）
+  ask: '本段的台词属于谁？
+
+    ① 稿里有没有把音色参考绑到这个说话人——写法如 `<Audio 1> is the voice-timbre reference for <Subject 2> (S2).`？
+
+    ② 若绑定了，绑的是不是**说这句台词的那个人**（不是画内可见的另一个人）？
+
+    判不通过的两种情况：
+
+    · 有台词，但**没有任何 `<Audio N>` 指向说这句的人** —— 模型会拿画内可见者的嗓子去念，实测会变成另一个人声线；
+
+    · 有 `<Audio N>`，但绑的是别的角色。
+
+    若本段没有参考音频、只用文字音色描述，判「不适用」，但要求七项音色写全。'
+  _layer: L3
+- id: voice_offscreen_mode
+  name: 画外说话要分清 voiceover 还是现场 off-screen
+  scope: 画外音
+  owner: L3
+  spec: 配音
+  source: h3-prompt-guide:199-202 §3.7「画外说话有两种，标签不同，不要一律写 voiceover」
+  ask: '本段有画外台词时，判它属于哪一种，写法对不对：
+
+    ① **旁白式画外音**（说话人不在这一镜的时空，声音盖在别的画面上）→ 必须写 `says in an off-screen voiceover`，并说明画面里那人嘴唇保持闭合；
+
+    ② **现场人物在画框之外说话**（人就在这场戏里，只是这一镜没拍到）→ 必须写 `<Subject N> (Sx) speaks from off-screen at frame left / right`，**不许用 voiceover**。
+
+    判不通过：该用 ② 却写了 voiceover（成片会出现「人明明在场，声音却像回忆解说」）；该用 ① 却写成本人站在画外；或两种混用。
+
+    另外：只写 `the voice comes from out of frame` 这类模糊说法、没有指定上面两种句式之一 → 判不通过。'
+  _layer: L3
+- id: voice_silent_no_id
+  name: 不说一句话的对象不给 (Sx) ID
+  scope: 配音组
+  owner: L3
+  spec: 配音
+  source: h3-prompt-guide:198 §3.7「全程不发声的对象不给 ID」
+  ask: '本段所有带 `(Sx)` 的对象，是否真的在这个镜头里发声？
+
+    全程不发声的对象给了 `(Sx)` → 判不通过（等于告诉模型这人要说话）。
+
+    多人同时发声才写 `(S1,S2)`。'
+  _layer: L3
+- id: voice_scenetrans
+  name: 台词跨切要写 scenetrans 与音频续接
+  scope: 跨切
+  owner: L3
+  spec: 配音
+  source: h3-prompt-guide:206 §3.7「台词跨切：切口两侧都用 <scenetrans>，并写明音频续接」
+  ask: '台词是否跨过镜头切口？
+
+    跨切时：切口两侧都要有 `<scenetrans>` 标记，并写明音频续接（`continues seamlessly across the cut` / `carries over from the previous shot`）。
+
+    只写一句「carries over the cut」而没有 `<scenetrans>` → 判不通过。'
+  _layer: L3
+- id: voice_tone_acoustic
+  name: 语气写成可听的声学事实（四件各一句）
+  scope: 配音表演
+  owner: L3
+  spec: 配音
+  source: h3-prompt-writing/references/对话戏与台词分配.md:74-84「八、配音表演」
+  ask: '有台词的段，音色句只交代了「这把嗓子什么调」，不算语气。必须四件事各写一句，缺哪件就缺哪种表现：
+
+    ① **句尾走向**（每句末尾往哪走，如 `each sentence falls flat at the end`）；
+
+    ② **pre-line**（开口前的物理准备，如 `draws a breath before the first word`）；
+
+    ③ **during**（重音压在哪个词、走什么通道，如 `the weight lands on the word seven`）；
+
+    ④ **post-line**（说完停一拍再放开，如 `after the last word the lips stay closed for one beat`）。
+
+    只写形容词（情绪饱满、抑扬顿挫、温柔）→ 判不通过：模型不执行形容词，等于没写。'
+  _layer: L3
+- id: voice_time_budget
+  name: 台词按每秒 4–5 汉字核时间预算
+  scope: 时间预算
+  owner: L3
+  spec: 配音
+  source: h3-prompt-writing/references/对话戏与台词分配.md:5-14「一、台词是时间预算里最贵的一项」
+  ask: '数一下本段台词总字数，按中文每秒 4–5 字（英文每秒 2.5–3 词）折成秒数，再加上台词期间必须同帧发生的可见动作占用的时间，是否超过段长？
+
+    超了 → 判不通过，并给出该砍到的字数或该拆段的建议。
+
+    参考档位：124 帧/5.17 s＝两句短台词（各 15–20 字）＋一组手部动作，或一句长台词；192 帧/8.00 s＝两句台词＋一次两拍互动（入画→抢走→出画）。'
+  _layer: L3
+- id: voice_reference_placeholder
+  name: 参考音频未到要先留占位，不许把声音段留空
+  scope: 配音工程
+  owner: L3
+  spec: 配音
+  source: h3-prompt-writing/references/对话戏与台词分配.md:57「六、参考音频未到时先留占位」
+  ask: '本段需要参考音频而音频还没到位时，稿里有没有留下**明确的占位与绑定位置**（`<Audio N>` 的位置＋它绑哪个 `<Subject N>`），而不是把声音相关的内容整段留空、或干脆不写音色？
+
+    要求：音色先用文字写全七项，同时在交付说明里预留 `<Audio N>` 位置与替换点；替换时只动 `subject_definitions` 与说话人那一处，不动台词与动作。
+
+    把声音段留空 → 判不通过。'
+  _layer: L3
+- id: sound_three_layers
+  name: 声音写三层，不要写成一轨
+  scope: 声音分层
+  owner: L3
+  spec: 配音
+  source: h3-prompt-writing:215「声音写三层，不要写成一轨」
+  ask: '声音是否分三层各自成句：① 环境音（房间底噪、风、雨）② 物理动作音（布料、脚步、器物碰撞）③ 人声（台词、呼吸、非语言人声）？
+
+    把三者混成一句泛泛的「环境很安静，有人在说话」→ 判不通过：模型会只保一层。
+
+    **若 `overall_soundscape` 已经分句写全三层（环境音／动作音／人声各自成句），直接判通过**，不许要求把已有内容换个说法再写一遍；只在整段混成一团、某层完全缺失时判不通过。'
+  _layer: L3
+- id: voice_one_d_block
+  name: 一句台词只写一个 <d> 块
+  scope: 台词结构
+  owner: L3
+  spec: 配音
+  source: h3-prompt-writing/references/ownership-and-dialogue.md:23「③ 一句台词只写一个 <d> 块」
+  ask: '同一句台词有没有被拆成多个 `<d>` 块（中间插入动作描述、或按词切开）？
+
+    一句台词只允许一个 `<d>` 块，块内只放语言标签＋台词原文；动作写块外。
+
+    拆成多块 → 判不通过（模型会当成两句话说，节奏断开）。'
+  _layer: L3
+- id: voice_static_na
+  scope: 声音
+  name: 静态图声音字段填 N/A
+  source: skills/h3-realtime-toon-cgi/SKILL.md:39「两项声音字段填 N/A」
+  ask: '静态单图的两个声音字段是否都填了 N/A，没有写具体声音描述？
+
+    '
+  fail_hint: 把声音字段里的描述删掉，两处都改为 N/A。
+  _layer: L3
+- id: vis_hold_continuity
+  name: 持物连续性
+  source: short-drama-storyboard/references/blocking-playbooks.md:162「SHT-13 · reviewed_invariant」 「逐句核对人物、手持物和阵营，避免自然语言提示词因重复段落把同一角色写进两个互斥位置」
+  ask: '正文里出现的实物（叉子／筷子／杯子／碗／盘子／刀／书／灯／手机等），逐个追踪：
+
+    ① 它从哪来（原本在桌上／被人拿着／从画外带入）？
+
+    ② 谁拿着它？左手还是右手？
+
+    ③ 到这一段结束时它在哪（还在手上／放到桌上／被带走）？
+
+    ④ 与上一段相比有没有凭空出现或凭空消失？
+
+    ⑤ 与同一场里其他描述有没有矛盾（比如写了「桌上空无一物」却又有叉子）？
+
+    有任何一件东西交代不清或前后矛盾，判不通过，指出是哪一件、矛盾在哪。
+
+    '
+  fail_hint: 持物凭空出现或消失——观众会看到叉子自己换手
+  verify: null
+  spec: 可见集
+  _layer: L5
+- id: vis_subject_count
+  name: 正文主体数不超声明
+  source: h3-prompt-guide/SKILL.md:59「段内编号连续：同一段内部，<Subject N> 从 1 起连续编号，一旦赋义，全段不得改义」 ＋ h3-prompt-guide/SKILL.md:178-179「动作的发出者与承受者，必须写成明确的 <Subject N>」／「全参考模式：<Subject N> 在 subject_definitions 中定义」 ——「正文主体数不能多于这个机位能拍到的人数」为【用户·推论】（画框逻辑），技能文件中未找到直接条款
+  ask: '数一下：subject_definitions 里声明了几个主体？正文提到了几个 <Subject N>？
+
+    正文提到的主体如果多于这个机位声明能拍到的（看谁在画框内），
+
+    说明有画外角色被写进了画面，判不通过。
+
+    '
+  fail_hint: 正文明写的主体比这个机位能拍到的人多——会把画外角色掰进画面
+  verify: null
+  spec: 可见集
+  _layer: L5
+- id: vis_asset_bind
+  name: 资产绑定
+  source: h3-prompt-guide/SKILL.md:57「外部映射声明：每段提示词给出前，必须在框外用中文列出【本段工作流用图映射声明】，逐条写明哪张原图对应 <Picture 1>、哪张对应 <Picture 2>，可附主体对应关系」 ＋ h3-prompt-guide/SKILL.md:58「单段独立重置：本段只用到原图 3 和原图 5，那么它们就是 <Picture 1> 与
+    <Picture 2>，对应主体就是 <Subject 1> 与 <Subject 2>。严禁使用全局编号」 ＋ h3-prompt-guide/SKILL.md:66-67 示例「原图 3（人物近景）→ <Picture 1> → <Subject 1>」
+  ask: '检查每个 <Picture N> 引用：它是否挂在某个 <Subject M> 的定义里？
+
+    没挂在任何主体定义里的图，说明拿错图或图没对应上人，判不通过。
+
+    '
+  fail_hint: 图没绑定到主体——拿错图生成
+  verify: null
+  spec: 可见集
+  _layer: L5
+- id: vis_no_clinch
+  name: 防穿模（禁复杂肢体纠缠）
+  source: h3-prompt-guide/SKILL.md:207「### 3.9 防穿模」 :209「禁止 AI 难以生成的复杂肢体纠缠：地面柔术、背身过肩摔、多人扭打成一团、手指交扣拉扯」 :210「用以下方式替代：能量爆发震飞、冲击波推开、硬切到结果、局部特写（拳、靴、刀锋）代替全身接触、武器格挡代替擒抱」 :211「交锋写清"接触点 + 受力方向 + 位移结果"，避免"缠斗""扭在一起"这类不可执行的描述」
+  ask: '正文有没有写 AI 难生成的复杂肢体纠缠？
+
+    禁区：地面柔术、背身过肩摔、多人扭打成一团、手指交扣拉扯、缠斗、扭在一起 → 判不通过。
+
+    合格的交锋必须写清三样：接触点 + 受力方向 + 位移结果。
+
+    替代方案：能量震飞、冲击波推开、硬切到结果、局部特写（拳/靴/刀锋）、武器格挡。
+
+    '
+  fail_hint: 写了缠斗/扭打——模型一定会穿模
+  verify: null
+  spec: 可见集
+  _layer: L5
+- id: vis_offscreen_hand_owner
+  name: 画外入画的手/物必须绑主体（三件套＋正向点数）
+  scope: 归属
+  owner: L5
+  spec: 归属
+  source: h3-prompt-writing/references/ownership-and-dialogue.md:5-15「① 画外的人伸手进画，必须把手绑给具体主体」
+  ask: '本段有没有「画外的人伸手进画／有东西从画外进画」？
+
+    若有，必须写三件套，缺一即不通过：
+
+    · **归属**：`the left glove of <Subject N>`（哪个主体的哪只手/物）；
+
+    · **可见范围**：`only the glove, the sticks and a short cuff of the sleeve inside the frame`；
+
+    · **进入边与方向**：`from beyond the lower right edge`。
+
+    并且要有一句**正向点数**（例：`Exactly three hands are in frame in this shot: the right glove and the left glove of <Subject 1>, and the left glove of <Subject 2>`）。
+
+    技能原文记录的失败：只写 `a second pair of chopsticks comes in from beyond the lower right edge`，模型会给这双手编一个主人——**成片第一镜多出一只手**。否定句（不许出现多余的手）不可代替正向点数。'
+  _layer: L5
+- id: vis_pov_camera_owner
+  name: 机位落在某人座位上＝POV，必须写出来
+  scope: 归属
+  owner: L5
+  spec: 归属
+  source: h3-prompt-writing/references/ownership-and-dialogue.md:17-20「② 机位落在某人座位上」
+  ask: '机位是否架在某个角色的座位上（桌对面／床边／车后座）？
+
+    若是，正文必须写 `[Shot N] is the point of view of <Subject N>`，并交代该主体以什么形式入画（完全不入画／只有一只手套／半边肩）。
+
+    只写 `Subject N stays out of frame` → 判不通过：模型不知道这支镜头就是那个人的眼睛，会把视点主人的手记到画面里的人身上。'
+  _layer: L5
+- id: vis_posture_constant
+  name: 一镜内的身体朝向写成全程不变项
+  scope: 姿态连续性
+  owner: L5
+  spec: 归属
+  source: h3-prompt-writing:1188「姿态连续性：一个身体在一个镜头里的朝向，写成全程不变项」
+  ask: '本段每个主体在这个镜头内的**身体朝向**，有没有写成一句全程不变的事实（例：`the chest of <Subject 1> stays square to the table for the whole shot`）？
+
+    只写某一时刻的朝向、或中途换朝向而不写明转折点 → 判不通过：模型会在镜内把人物转身。'
+  _layer: L5
+- id: vis_face_lock
+  name: 角色一致性：脸只认参考图
+  scope: 治变脸
+  owner: L5
+  spec: 归属
+  source: cinema-director/references/90_实战手册_产线Lite.md:28｜「三、图先行与角色一致性(治变脸)」
+  ask: '`subject_definitions` 里每个主体是否明确「只认 <Picture N>，外观不得漂移」，并逐项锁死外观（发型/发色/服装/配饰/体型）？
+
+    只写性格或气质、没锁外观 → 判不通过：模型会按文字自由重设计，成片变脸。'
+  _layer: L5
+- id: own_action_chain_five
+  name: 动作链五项：谁把什么从哪拿到哪（引技能原文④）
+  scope: 归属
+  owner: L5
+  spec: 归属
+  source: h3-prompt-writing/references/ownership-and-dialogue.md:34-36「④ 改任何一句都要回读『谁把什么从哪拿到哪』」
+  ask: '【技能原文】压句、补约束、改名次时最易丢的是动作的起点与终点（「越过桌面」「进的是对面那只碗」）。只剩 `closes on the slice` 时，模型完全可以在自己面前夹。改完逐句问：**主体、动作、对象、起点、终点五项还在不在。**
+
+    按原文判：逐条动作句检查五项是否都在——
+
+    ① 主体（谁的手，点名到 `<Subject N>` 与左/右）；② 动作（夹/拿/放/递）；③ 对象（那片肉、那碗饭）；④ 起点（从哪只碗、从画框哪一侧、隔着多远）；⑤ 终点（到谁面前、停在哪个高度）。
+
+    缺任何一项 → 不通过，缺哪项说哪项；改法给可粘英文，把起点写成 `out of the bowl of <Subject 1> across the table` 这类具名写法。'
+  _layer: L5
+- id: vis_shot_scale_detail
+  scope: 可见
+  name: 景别决定细节落点
+  source: skills/h3-realtime-toon-cgi/SKILL.md:12「近景优先脸部体块、眼睛、发束与领口。中远景先保证角色剪影、服装大色块与空间层次」
+  ask: '每个镜头是否按景别分配细节：近景写到脸部体块、眼睛、发束与领口，中远景写到剪影、服装大色块与空间层次？
+
+    '
+  fail_hint: 删掉中远景里堆的瞳孔与蕾丝细节，改为剪影与服装大色块。
+  _layer: L5
+- id: vis_camera_reveal_change
+  scope: 可见
+  name: 转身运镜的新增可见面
+  source: skills/h3-realtime-toon-cgi/SKILL.md:12「转身或运镜时检查新增可见面、遮挡关系和反光变化」
+  ask: '有转身或运镜的镜头，是否写明了新出现的可见面、遮挡关系变化与反光变化？
+
+    '
+  fail_hint: 在运镜段落补一句转身后新露出的侧面或背面及其遮挡与反光变化。
+  _layer: L5
+- id: vis_material_signature
+  scope: 可见
+  name: 材质区分特征
+  source: skills/h3-realtime-toon-cgi/SKILL.md:14「对主要可见材质交代能区分它的亮暗边缘、暗部色彩、亮斑宽度或纹理」
+  ask: '每种主要可见材质是否写了能把它与相邻材质区分开的亮暗边缘、暗部色彩、亮斑宽度或纹理？
+
+    '
+  fail_hint: 给每种材质补一处可区分特征，例如 satin wide soft highlight、wool matte no specular。
+  _layer: L5
+- id: vis_material_individual_response
+  scope: 可见
+  name: 同光向下的材质各自响应
+  source: skills/h3-realtime-toon-cgi/SKILL.md:14「数种材质共用同一光向时,各自保留表面响应」
+  ask: '多种材质共用同一光向时，是否各自写了不同的表面响应，而不是套用同一套高光？
+
+    '
+  fail_hint: 把金属、织物与头发的高光宽度和暗部色彩分别改写。
+  _layer: L5
+- id: vis_3d_model_base
+  scope: 可见
+  name: 三维模型基础
+  source: skills/h3-realtime-toon-cgi/SKILL.md:26「三维角色使用清楚的脸颊、下颌和鼻侧面,头发由大块重叠发束塑造」
+  ask: '角色是否写成有清楚脸颊、下颌与鼻侧面的三维模型，头发由大块重叠发束构成？
+
+    '
+  fail_hint: 把二维脸部描述改成 defined cheekbones, jawline and nose plane, hair in large overlapping clumps。
+  _layer: L5
+- id: vis_not_cel_shading
+  scope: 可见
+  name: 三渲二而非平涂赛璐璐
+  source: skills/h3-realtime-toon-cgi/SKILL.md:26「角色是几何模型 + 卡通着色管线,不是平涂赛璐璐」
+  ask: '提示词是否把角色写成几何模型加卡通着色管线的实时三维渲染，并排除平涂赛璐璐与二维手绘的读法？
+
+    '
+  fail_hint: 删掉 flat cel shading 与 hand-drawn 类措辞，改为 3D geometry with a toon shading pipeline。
+  _layer: L5
+- id: vis_two_tone_grouping
+  scope: 可见
+  name: 成组亮暗面建立三渲二层次
+  source: skills/h3-realtime-toon-cgi/SKILL.md:27「用成组亮暗面建立三渲二层次,按曲面、材质与投影位置分配边缘」
+  ask: '是否用成组的受光面与暗面建立三渲二层次，并按曲面、材质与投影位置分配明暗边缘？
+
+    '
+  fail_hint: 把连续渐变的脸改成一组受光面加一组有色暗面，边缘落在曲面转折与投影处。
+  _layer: L5
+- id: vis_intrinsic_colored_shadow
+  scope: 可见
+  name: 固有色与有色暗部
+  source: skills/h3-realtime-toon-cgi/SKILL.md:28「保留每种材质的固有色及其有色暗部」
+  ask: '每种材质是否保留了固有色，并用同色系的有色暗部压暗，而不是统一加灰黑？
+
+    '
+  fail_hint: 把 gray shadow 改成该材质的同色系深色，例如红布暗部写成深酒红。
+  _layer: L5
+- id: vis_iris_pattern_tracking
+  scope: 可见
+  name: 瞳纹随虹膜视线移动
+  source: skills/h3-realtime-toon-cgi/SKILL.md:28「明确图案随虹膜与视线移动,留出可辨识的反光位置」
+  ask: '星形瞳孔、异瞳等特征是否按参考图写明，并交代图案随虹膜与视线移动、留出可辨识的反光位置？
+
+    '
+  fail_hint: 在瞳孔描述后补 pattern rotates with the iris as the gaze shifts, specular dot kept clear。
+  _layer: L5
+- id: vis_value_separation_no_outline
+  scope: 可见
+  name: 外形靠明暗分离而非描边
+  source: skills/h3-realtime-toon-cgi/SKILL.md:29「皮肤和大块织物的外形由受光面与背景的亮度差、暗面与背景的色相差分开,边缘是一段窄而干净的明暗过渡」
+  ask: '皮肤与大块织物的外形是否靠受光面与背景的亮度差、暗面与背景的色相差分开，边缘是一段窄而干净的过渡，而不是靠描边勾出？
+
+    '
+  fail_hint: 删掉包裹全身的粗描边，改用背景亮度差与暗部色相差分离轮廓。
+  _layer: L5
+- id: vis_structure_line_only
+  scope: 可见
+  name: 结构线位置与粗细
+  source: skills/h3-realtime-toon-cgi/SKILL.md:29「线是发丝般细、颜色贴近相邻暗部的结构线,出现在发束交叠、发饰与金属件边缘、蕾丝边、衣服结构缝、折边和上眼睑处」
+  ask: '描边是否写成发丝般细、颜色贴近相邻暗部的结构线，且只出现在发束交叠、发饰与金属件边缘、蕾丝边、衣服结构缝、折边与上眼睑处？
+
+    '
+  fail_hint: 把 black outlines everywhere 改成只在上述位置出现的细结构线。
+  _layer: L5
+- id: vis_bloom_restraint
+  scope: 可见
+  name: 泛光只落在亮部
+  source: skills/h3-realtime-toon-cgi/SKILL.md:30「把泛光留给合适的亮部,保持眼睛、色块和服装细节清楚」
+  ask: '泛光是否只落在合适的高光区域，眼睛、色块与服装细节保持清楚？
+
+    '
+  fail_hint: 缩小泛光范围，只在灯与金属高光处保留泛光，别盖住眼睛与服装花纹。
+  _layer: L5
+- id: vis_single_character_instance
+  scope: 可见
+  name: 单一角色实例与连续场景
+  source: skills/h3-realtime-toon-cgi/SKILL.md:38「成图按用户需要定义一个连续场景和单一角色实例」
+  ask: '成图是否只定义了一个连续场景和单一角色实例，没有出现同一角色重复或多场景拼接？
+
+    '
+  fail_hint: 删掉画面里重复出现的第二个角色实例，并把背景合并为一个连续场景。
+  _layer: L5
+- id: vis_anatomical_sidedness
+  scope: 可见
+  name: 解剖学左右一致
+  source: skills/h3-realtime-toon-cgi/SKILL.md:39「前后与侧面沿用同一角色的解剖学左右」
+  ask: '同一角色的正面、背面与侧面描述是否保持解剖学左右一致，左右手与单侧发饰没有镜像错位？
+
+    '
+  fail_hint: 把背面描述里换到另一侧的发饰改回与正面相同的一侧。
+  _layer: L5
+output_format: "  逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；\n  **不要引用证据原文**。通过/不适用只写判定；不通过必须给两个字段：\n    ｜ 缺失：<缺什么，≤15 字> ｜ 改法：「<能直接粘进提示词的一句英文；指名写哪个主体/哪个数值>」\n  引不出原文写「无证据」并按不通过处理；改法不许写「补充细节」「写清楚些」这类空话。\n\
+  \  1. 【机位五数写死】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  2. 【机位能否装下写到的动作】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  3. 【写的动作这个景别拍不拍得到】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  4. 【景别越紧动得越少】<通过/不通过/不适用>\
+  \ ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  5. 【轴线是否一致】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  6. 【禁纯侧面 90°】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  7. 【三层画面是否真的三层】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n \
+  \ 8. 【主体占比与负空间】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  9. 【构图是否服务叙事】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  10. 【视觉钩子三眼序列】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  11. 【切点与叙事断点必须错开】<通过/不通过/不适用>\
+  \ ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  12. 【切点要写明落点】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  13. 【一镜一事】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  14. 【开场构图避雷】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  15.\
+  \ 【相邻镜景别禁区】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  16. 【每镜至少改变两项】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  17. 【分镜动作时刻】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  18. 【静态图单分镜】<通过/不通过/不适用> ｜ 缺失：<≤15\
+  \ 字> ｜ 改法：<仅不通过时写>\n  19. 【音色 7 项】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  20. 【台词贴不贴人物】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  21. 【句尾走向】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  22. 【气口】<通过/不通过/不适用>\
+  \ ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  23. 【对白三拍】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  24. 【跨切声音延续（J-Cut）】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  25. 【最轻的声音说最狠的话】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n\
+  \  26. 【无台词者写正嘴状态】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  27. 【画外音时画内那张嘴必须保持闭合】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  28. 【声线必须绑到说话人（Audio N ↔ Subject N）】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n\
+  \  29. 【画外说话要分清 voiceover 还是现场 off-screen】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  30. 【不说一句话的对象不给 (Sx) ID】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  31. 【台词跨切要写 scenetrans 与音频续接】<通过/不通过/不适用> ｜ 缺失：<≤15\
+  \ 字> ｜ 改法：<仅不通过时写>\n  32. 【语气写成可听的声学事实（四件各一句）】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  33. 【台词按每秒 4–5 汉字核时间预算】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  34. 【参考音频未到要先留占位，不许把声音段留空】<通过/不通过/不适用> ｜ 缺失：<≤15\
+  \ 字> ｜ 改法：<仅不通过时写>\n  35. 【声音写三层，不要写成一轨】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  36. 【一句台词只写一个 <d> 块】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  37. 【静态图声音字段填 N/A】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n\
+  \  38. 【持物连续性】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  39. 【正文主体数不超声明】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  40. 【资产绑定】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  41. 【防穿模（禁复杂肢体纠缠）】<通过/不通过/不适用> ｜\
+  \ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  42. 【画外入画的手/物必须绑主体（三件套＋正向点数）】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  43. 【机位落在某人座位上＝POV，必须写出来】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  44. 【一镜内的身体朝向写成全程不变项】<通过/不通过/不适用>\
+  \ ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  45. 【角色一致性：脸只认参考图】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  46. 【动作链五项：谁把什么从哪拿到哪（引技能原文④）】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  47. 【景别决定细节落点】<通过/不通过/不适用> ｜ 缺失：<≤15\
+  \ 字> ｜ 改法：<仅不通过时写>\n  48. 【转身运镜的新增可见面】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  49. 【材质区分特征】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  50. 【同光向下的材质各自响应】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  51.\
+  \ 【三维模型基础】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  52. 【三渲二而非平涂赛璐璐】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  53. 【成组亮暗面建立三渲二层次】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  54. 【固有色与有色暗部】<通过/不通过/不适用>\
+  \ ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  55. 【瞳纹随虹膜视线移动】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  56. 【外形靠明暗分离而非描边】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  57. 【结构线位置与粗细】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n\
+  \  58. 【泛光只落在亮部】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  59. 【单一角色实例与连续场景】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n  60. 【解剖学左右一致】<通过/不通过/不适用> ｜ 缺失：<≤15 字> ｜ 改法：<仅不通过时写>\n"
