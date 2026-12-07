@@ -336,6 +336,42 @@ items:
 
     '
   fail_hint: 把旁人的恶意台词删掉，或改成权衡后的中性认命台词。
+- id: voice_dialogue_untranslated
+  applies_if: has_dialogue
+  scope: 台词
+  name: 台词保留原语言不翻译
+  source: skills/h3-prompt-guide/SKILL.md:34「英文提示词框内，`<d>...</d>` 中的对话、歌词、念白**绝对不翻译**，保留原始语言与原始标点。」
+  ask: '英文提示词框内每个 `<d>...</d>` 块中的对话、歌词、念白，是否保留原始语言与原始标点、没有被译成英文，且 `<d>[Language]` 标签与原语言一致？
+
+    '
+  fail_hint: 把译成英文的 `<d>` 内容改回原语言原文并补正确语言标签，如 `<d>[Chinese] 你退后三步。</d>`。
+- id: voice_nondiegetic_music_default_na
+  scope: 配乐
+  name: 无 BGM 要求时配乐字段填 N/A
+  source: skills/h3-prompt-guide/SKILL.md:60「除非明确要求"加 BGM / 配乐"，**`non_diegetic_music` 统一填 `N/A`**，只保留
+    `overall_soundscape`（环境音 / 动作音 / 非语言人声）。」
+  ask: '在用户没有明确要求 BGM/配乐时，`non_diegetic_music` 字段是否填 `N/A`，且没有把环境音、动作音写进该字段？
+
+    '
+  fail_hint: 把 `non_diegetic_music` 的内容改为 `N/A`，把环境音与动作音移到 `overall_soundscape`。
+- id: voice_dialogue_sync_event
+  applies_if: has_dialogue
+  scope: 同步
+  name: 台词动作同步绑可见事件
+  source: skills/h3-prompt-guide/SKILL.md:204「- **台词与动作的同步要绑在可见事件上，不绑时间：**「话说完前的那一瞬间」「说完的同时」→ `On the
+    last word a fork comes in from the right edge…`（绑在“最后一个字”这个可听可见的事件上）。」
+  ask: '台词与动作的同步点是否绑在可听/可见事件上（如 `On the last word ...`），而不是绑在秒数或“同时”这类时间描述上？
+
+    '
+  fail_hint: 把“说完前 0.2 秒”改成 `On the last word a fork comes in from the right edge ...`。
+- id: voice_soundscape_content
+  scope: 环境音
+  name: 环境音字段只汇总环境与动作音
+  source: skills/h3-prompt-guide/SKILL.md:212「`overall_soundscape`：1–4 句英文连续段落，汇总环境音、物理动作音、非语言人声（风、雨、脚步、布料、撞击、呼吸、喘息）。对白、演唱、画内音乐已写在正文，此处不重复。」
+  ask: '`overall_soundscape` 是否为 1–4 句英文连续段落，汇总环境音、物理动作音与非语言人声，且没有重复正文已写的对白、演唱与画内音乐？
+
+    '
+  fail_hint: 把对白/演唱从 `overall_soundscape` 删掉，只保留风雨、脚步、布料、撞击、呼吸等环境与动作音。
 output_format: '逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；
 
   **不要引用证据原文**，不通过只写「缺失：≤15 字」；引不出原文写「无证据」并按不通过处理。

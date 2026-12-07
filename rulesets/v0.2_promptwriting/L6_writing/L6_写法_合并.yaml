@@ -192,6 +192,77 @@ items:
 
     '
   fail_hint: 加一句「不要 Q 版形变、不要脑内弹窗，喜剧靠人物表演、站位与物件」。
+- id: comp_no_parenthetical_notes
+  scope: 正则
+  name: 正文无括号备注与解释性文字
+  source: skills/h3-prompt-guide/SKILL.md:43「提示词内部**严禁任何括号备注、旁注、解释性文字**（例如"图2中的"、"参考上一段"、"此处需要爆发"）。只允许出现纯粹的标签、固定字段名与特征描述。」
+  ask: '提示词正文里是否不含任何括号备注、旁注或解释性文字（如“图2中的”“参考上一段”“此处需要爆发”），只保留标签、字段名与特征描述？
+
+    '
+  fail_hint: 删掉括号内的说明文字，把其中必要的视觉信息改写成正文里的特征描述。
+- id: comp_no_pronouns
+  scope: 正则
+  name: 全文禁代词
+  source: skills/h3-prompt-guide/SKILL.md:184「- 提示词中**严禁任何代词**：he / she / it / they / them / his / her
+    / their / 他 / 她 / 它 / 他们 / 她们 / 两人 / 双方 / 对方 / 彼此 / 主角 / 角色。」
+  ask: '提示词全文是否没有出现 he / she / it / they / them / his / her / their / 他 / 她 / 它 / 他们 / 她们 / 两人 / 双方 /
+    对方 / 彼此 / 主角 / 角色 等代词，动作的发出者与承受者都写成 `<Subject N>` 或明确视觉特征？
+
+    '
+  fail_hint: 把每个代词替换成对应的 `<Subject N>` 或“the scarred warrior in black scale armor”这类明确视觉特征。
+- id: wri_subject_defined_at_first_appearance
+  scope: 主体定义
+  name: 基座模式主体首次出现即定义
+  source: skills/h3-prompt-guide/SKILL.md:187「- 基座模式（T2VA / I2VA / FL2VA / L2VA）没有定义段，`<Subject N>` 在
+    `[Shot 1]` 首次出现处就地定义，例如：」
+  ask: '基座模式（T2VA / I2VA / FL2VA / L2VA）中，每个 `<Subject N>` 是否在 `[Shot 1]` 首次出现处就地给出可识别定义（身份、服装、外观特征），而不是只写编号？
+
+    '
+  fail_hint: 在 `<Subject 1>` 首次出现处补上身份与外观定义，如 `<Subject 1>, a scarred warrior in black scale armor ...`。
+- id: wri_six_section_order
+  scope: 六段式
+  name: 全参考六段顺序固定
+  source: skills/h3-prompt-guide/SKILL.md:135「顺序固定：`subject_definitions` → `summary` → `retention_analysis`
+    → `detailed_description` → `overall_soundscape` → `non_diegetic_music`。」
+  ask: '全参考模式是否按 `subject_definitions` → `summary` → `retention_analysis` → `detailed_description` → `overall_soundscape`
+    → `non_diegetic_music` 的固定顺序输出六段？
+
+    '
+  fail_hint: 把段落调回 `subject_definitions` → `summary` → `retention_analysis` → `detailed_description` →
+    `overall_soundscape` → `non_diegetic_music`。
+- id: wri_three_fields_order
+  scope: 字段
+  name: 三核心字段名与顺序固定
+  source: skills/h3-prompt-guide/SKILL.md:119「字段名、顺序、空行位置固定不可改：」
+  ask: '基座模式是否按 `integrated_multimodal_description`、`overall_soundscape`、`non_diegetic_music` 的固定字段名与顺序输出，且字段之间保留空行？
+
+    '
+  fail_hint: 把字段调回 `integrated_multimodal_description` → `overall_soundscape` → `non_diegetic_music`，并在字段间补空行。
+- id: wri_instruction_line_first
+  scope: 指令行
+  name: 指令行必须在第一行
+  source: skills/h3-prompt-guide/SKILL.md:95「指令行必须是提示词第一行，后接一个空行，再接核心字段。」
+  ask: '关键帧模式（I2VA / FL2VA / L2VA）的指令行是否是提示词第一行，后接一个空行再接核心字段，且 T2VA 没有指令行？
+
+    '
+  fail_hint: 把指令行移到第一行并在其后补空行；T2VA 删掉指令行。
+- id: wri_ref2va_word_count
+  scope: 篇幅
+  name: 全参考描述达到规定词数
+  source: skills/h3-prompt-guide/SKILL.md:299「- 篇幅参考：生成任务 350–500 英文词；对白密集时优先完整覆盖台词时间线；剪辑任务按源片复杂度伸缩；单镜头不因镜头少而变短。」
+  ask: '全参考模式的 `detailed_description` 在生成任务下是否达到 350–500 英文词，且没有因为单镜头而缩短？
+
+    '
+  fail_hint: 把不足 350 词的描述补到 350–500 词，补主体动作、镜头运动与画面细节，不重复标签定义。
+- id: style_shot1_style_and_composition
+  scope: 风格
+  name: 首镜开头交代风格与初始构图
+  source: skills/h3-prompt-guide/SKILL.md:152「- `[Shot 1]` 开头先交代整体风格与初始构图，风格取自参考图；纯文本模式从用户文本中提取（`Live-action`、`Cinematic`、`2D-animated`、`3D
+    CG`、`claymation`、`watercolor`、`vintage film` 等）。」
+  ask: '`[Shot 1]` 开头是否先交代整体风格与初始构图，风格取自参考图或用户文本（如 `Live-action`、`Cinematic`、`2D-animated`）？
+
+    '
+  fail_hint: 在 `[Shot 1]` 开头补风格词与初始构图句，如 `Live-action, cinematic, a low-angle medium shot opens ...`。
 output_format: '逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；
 
   **不要引用证据原文**，不通过只写「缺失：≤15 字」；引不出原文写「无证据」并按不通过处理。

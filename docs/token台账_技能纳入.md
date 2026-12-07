@@ -52,3 +52,20 @@
 ### scene-tone-calibration 收尾入库（2026-12-07）
 
 dups / rate / apply / build_packs / selfcheck / lint 均为纯脚本，token 0；仅 3 次 AI 调用记在上表（t03 批1／批2、t04 复核），合计 in 54695 / out 72534 / total 127229。
+
+## h3-prompt-guide 并入（2026-12-07）
+
+| 步骤 | in | out | total | 废或有效 |
+|---|---:|---:|---:|---|
+| h3-prompt-guide 节分类 | 16979 | 4564 | 21543 | 有效 |
+| h3-prompt-guide 抽条款 | 10886 | 27290 | 38176 | 有效 |
+| h3-prompt-guide t03 裁决 批1（120 对） | 28737 | 44670 | 73407 | 有效 |
+| h3-prompt-guide t03 裁决 批2（40 对） | 12715 | 12959 | 25674 | 有效 |
+| h3-prompt-guide t04 复核 首跑（形态闸拦，未落盘） | 21308 | 33065 | 54373 | 废 |
+| h3-prompt-guide t04 复核 复跑（32 条） | 21281 | 48660 | 69941 | 有效 |
+
+合计（本段单独相加，不与上表合并）：有效 5 次 in 90598 / out 138143 / total 228741；废 1 次 in 21308 / out 33065 / total 54373；全部 6 次 in 111906 / out 171208 / total 283114。
+
+废品原因：首跑请求件里带进了 t02 尾行「转成 yaml 片段交 apply」，形态闸据此要求 yaml，而 t04 的答案是表格 → 拦截不落盘；删该行后复跑通过。
+
+另注：`dups` / `rate` / `apply` / `build_packs` / `lint` / `selfcheck` 均为纯脚本，token 0。

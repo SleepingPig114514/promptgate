@@ -130,6 +130,14 @@ items:
 
     '
   fail_hint: 把拼图中的多格合并到同一个 Subject 定义下。
+- id: seg_inheritance_sentence
+  scope: 段首继承
+  name: 段首一句交代继承状态
+  source: skills/h3-prompt-guide/SKILL.md:310「2. 每段开头用 1 句动画/状态描述交代继承状态（例如地面碎玻璃仍在、右手空握），但**不得出现代词与段间编号**。」
+  ask: '每段开头是否用 1 句状态描述交代从上一段继承的状态（如地面碎玻璃仍在、右手空握），且该句不含代词与段间编号？
+
+    '
+  fail_hint: 在段首补一句继承状态描述，如 `Shards of glass still litter the floor, the right hand stays empty.`，并删掉其中的代词与段号。
 output_format: '逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；
 
   **不要引用证据原文**，不通过只写「缺失：≤15 字」；引不出原文写「无证据」并按不通过处理。
