@@ -29,58 +29,37 @@ exit：④ 漂移 > 0 → 6（优先，好与 ①② 的 1 区分）；否则 �
 """
 
 import argparse
-import glob
 import io
 import os
 import re
 import sys
 from difflib import SequenceMatcher
 
+import ruleset_loader as rl
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SKILLS = os.path.join(ROOT, "skills")
 
 # ── 规则集解析：与 judge.py / pipeline.py 同一套（CLI > env > 默认集）──
+# 「哪条判据出自哪个文件」也只问 ruleset_loader：它给每条 item 带 `_file`（绝对路径）。
 DEFAULT_RULESET = "rulesets/v0.1_antidestroy"   # 默认集（相对 ROOT 的路径；换集用 --ruleset）
 RULESETS_DIR = os.path.join(ROOT, "rulesets")
 
 
-def _looks_like_ruleset(path):
-    """一个目录算规则集：含 packs/ 或 L1_space/（有实体单元，不是空骨架）。"""
-    return (os.path.isdir(path)
-            and (os.path.isdir(os.path.join(path, "packs"))
-                 or os.path.isdir(os.path.join(path, "L1_space"))))
-
-
-def _ruleset_candidates(name):
-    """规则集名/相对路径 → 候选目录：先按相对 ROOT 的路径，再按 rulesets/<名>。"""
-    return (os.path.join(ROOT, name), os.path.join(RULESETS_DIR, name))
-
-
 def available_rulesets():
     """可用的规则集（相对 ROOT 的路径，如 rulesets/v0.1_antidestroy），报错时列给人看。"""
-    out, seen = [], set()
-    names = [DEFAULT_RULESET] + [os.path.basename(p)
-                                for p in sorted(glob.glob(os.path.join(RULESETS_DIR, "*")))]
-    for nm in names:
-        for cand in _ruleset_candidates(nm):
-            if _looks_like_ruleset(cand):
-                key = os.path.abspath(cand)
-                if key not in seen:
-                    seen.add(key)
-                    out.append(os.path.relpath(key, ROOT).replace("\\", "/"))
-                break
-    return out
+    return [os.path.relpath(os.path.join(RULESETS_DIR, n), ROOT).replace("\\", "/")
+            for n in rl.available_sets()]
 
 
 def resolve_ruleset(name=None):
-    """规则集名/相对路径 → 绝对路径。先试 <ROOT>/<名>，再试 <ROOT>/rulesets/<名>；都没有 → exit 2。"""
-    nm = (name or os.environ.get("PROMPTGATE_RULESET") or DEFAULT_RULESET).strip() or DEFAULT_RULESET
-    for cand in _ruleset_candidates(nm):
-        if _looks_like_ruleset(cand):
-            return os.path.abspath(cand)
-    avail = available_rulesets()
-    print("【参数错】找不到规则集：%s（可用：%s）" % (nm, "、".join(avail) if avail else "无"))
-    sys.exit(2)
+    """规则集名/路径 → 绝对路径（单集语义：叠加取第一个目录；skill_intake lint 仍按单集调）。"""
+    spec = (name or "").strip() or rl.spec_text()
+    try:
+        return rl.set_dirs(spec)[0]
+    except rl.RulesetError as e:
+        print("【参数错】%s" % e)
+        sys.exit(2)
 
 DETAIL_CAP = 40
 
@@ -162,18 +141,6 @@ def line_count(path):
     if not b:
         return 0
     return b.count(b"\n") + (0 if b.endswith(b"\n") else 1)
-
-
-def live_yaml(root):
-    out = []
-    for p in sorted(glob.glob(os.path.join(root, "*", "*.yaml"))):
-        segs = os.path.relpath(p, root).replace("\\", "/").split("/")
-        if any(s.startswith("_") for s in segs):
-            continue
-        if segs[0] in ("sub", "packs"):
-            continue
-        out.append(p)
-    return out
 
 
 def parse_numbers(expr):
@@ -347,72 +314,78 @@ def quote_verdict(q, fp, expr):
 def main():
     ap = argparse.ArgumentParser(description="核对规则集每条规则的出处是否都在 skills/ 备份内（只读）")
     ap.add_argument("--ruleset", default=None,
-                    help="规则集名/路径（默认 rulesets/v0.1_antidestroy，也可用 PROMPTGATE_RULESET）")
+                    help="规则集名/路径（默认 rulesets/v0.1_antidestroy，也可用 PROMPTGATE_RULESET；支持 A+B）")
     _a = ap.parse_args()
-    root = resolve_ruleset(_a.ruleset)
-    files = live_yaml(root)
+    spec = (_a.ruleset or "").strip() or rl.spec_text()
+    try:
+        dirs = rl.set_dirs(spec)
+        items, _meta = rl.load(spec)      # 每条 item 带 file（相对）+ _file（绝对）
+    except rl.RulesetError as e:
+        print("【参数错】%s" % e)
+        return 2
+    shown_root = (os.path.relpath(dirs[0], ROOT).replace("\\", "/") if len(dirs) == 1
+                  else "+".join(os.path.basename(d) for d in dirs))
+    files = []
     missing, over, nofmt = [], [], []
     drift = []                      # ④ (rel, item, path, expr, 引文, info)
     n_src = n_ref = 0
     n_qok = n_qskip = 0
-    for path in files:
-        rel = os.path.relpath(path, ROOT).replace("\\", "/")
-        item = None
-        for line in io.open(path, encoding="utf-8"):
-            m = re.match(r"\s*-\s*id:\s*(\S+)", line)
-            if m:
-                item = m.group(1)
-            m = re.match(r"\s*source:\s*(.*)$", line)
-            if not m:
-                continue
-            n_src += 1
-            text = m.group(1).strip()
-            events = [(x.start(), "cite", x) for x in CITE_RE.finditer(text)]
-            events += [(x.start(), "bare", x) for x in BARE_RE.finditer(text)]
-            events.sort(key=lambda t: t[0])
-            last = None  # (path, resolved)
-            found = 0
-            for _, kind, mm in events:
-                if kind == "cite":
-                    p = mm.group("path")
-                    # 中文路径片段（如「轴线：180°」）不当文件
-                    if ":" in p or "：" in p:
-                        continue
-                    if "/" not in p and "." not in p and not re.match(r"^[a-z0-9][a-z0-9-]{2,}$", p):
-                        continue
-                    expr = mm.group("lines")
-                    fpath = resolve(p, text)
-                    last = (p, fpath)
-                else:
-                    if not last:
-                        continue
-                    p, fpath = last
-                    expr = mm.group(1)
-                # ④ 引文漂移：核对紧跟这处引用的「引文」是否还写在该行（未备份的已由 ① 计入，不再重复）
-                q, _ = quote_at(text, mm.end())
-                verdict, info = quote_verdict(q, fpath, expr)
-                if verdict == "drift":
-                    drift.append((rel, item, p, expr, q, info))
-                elif verdict == "ok":
-                    n_qok += 1
-                elif fpath:
-                    n_qskip += 1
-                for n in parse_numbers(expr):
-                    n_ref += 1
-                    if not fpath:
-                        missing.append((rel, item, p, expr))
-                        break
-                    total = line_count(fpath)
-                    if n > total:
-                        over.append((rel, item, p, expr, total,
-                                     os.path.relpath(fpath, ROOT).replace("\\", "/")))
-                        break
-                found += 1
-            if not found:
-                nofmt.append((rel, item, text[:80]))
+    for it in items:
+        item = it.get("id")
+        fpath_item = it.get("_file") or ""
+        if fpath_item and fpath_item not in files:
+            files.append(fpath_item)
+        if "source" not in it:      # 没写出处字段的条目不是 source 行
+            continue
+        rel = it.get("file") or os.path.relpath(fpath_item, ROOT).replace("\\", "/")
+        n_src += 1
+        # 与原实现同口径：只核 `source:` 那一行（续行留给 ④ 的引文核对）
+        text = str(it.get("source") or "").splitlines()[0].strip()
+        events = [(x.start(), "cite", x) for x in CITE_RE.finditer(text)]
+        events += [(x.start(), "bare", x) for x in BARE_RE.finditer(text)]
+        events.sort(key=lambda t: t[0])
+        last = None  # (path, resolved)
+        found = 0
+        for _, kind, mm in events:
+            if kind == "cite":
+                p = mm.group("path")
+                # 中文路径片段（如「轴线：180°」）不当文件
+                if ":" in p or "：" in p:
+                    continue
+                if "/" not in p and "." not in p and not re.match(r"^[a-z0-9][a-z0-9-]{2,}$", p):
+                    continue
+                expr = mm.group("lines")
+                fpath = resolve(p, text)
+                last = (p, fpath)
+            else:
+                if not last:
+                    continue
+                p, fpath = last
+                expr = mm.group(1)
+            # ④ 引文漂移：核对紧跟这处引用的「引文」是否还写在该行（未备份的已由 ① 计入，不再重复）
+            q, _ = quote_at(text, mm.end())
+            verdict, info = quote_verdict(q, fpath, expr)
+            if verdict == "drift":
+                drift.append((rel, item, p, expr, q, info))
+            elif verdict == "ok":
+                n_qok += 1
+            elif fpath:
+                n_qskip += 1
+            for n in parse_numbers(expr):
+                n_ref += 1
+                if not fpath:
+                    missing.append((rel, item, p, expr))
+                    break
+                total = line_count(fpath)
+                if n > total:
+                    over.append((rel, item, p, expr, total,
+                                 os.path.relpath(fpath, ROOT).replace("\\", "/")))
+                    break
+            found += 1
+        if not found:
+            nofmt.append((rel, item, text[:80]))
 
-    print("== check_sources：%s 出处 vs skills/ 备份 =="
-          % os.path.relpath(root, ROOT).replace("\\", "/"))
+    print("== check_sources：%s 出处 vs skills/ 备份 ==" % shown_root)
     print("单元文件 %d 个 · source 行 %d 条 · 可解析引用 %d 处" % (len(files), n_src, n_ref))
     print("① 未备份 %d 条 · ② 行号超界 %d 条 · ③ 无可核对引用 %d 条" %
           (len(missing), len(over), len(nofmt)))

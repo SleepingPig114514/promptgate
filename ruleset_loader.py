@@ -6,9 +6,17 @@
 
     find_ruleset(name_or_path)  名/相对路径/绝对路径 → 规则集目录绝对路径
     parse_spec(spec)            'A+B' / 'A + B' → 有序目录列表（每集先展开 META.includes）
-    load(spec)                  → (items, meta)：按序读 L*/**/*.yaml 的活 items，每条加 _from
+    spec_text(spec)             参数/环境变量/默认集 → 一个 spec 串（缺省即 FALLBACK_DEFAULT）
+    set_dirs(spec)              spec 串 → 目录列表（含 env 与默认集解析）
+    load(spec)                  → (items, meta)：按序读 L*/**/*.yaml 的活 items，每条加 _from/_file
     default_set()               → META 里 default: true 的那一个（多于一个报错；没有回退 v0.1）
     list_sets()                 → 每集 {name, total, default, purpose, includes}
+
+整份单元文件（unit/layer/items/output_format 那种 packs/A.yaml）也只在这里读：
+    read_doc(path)              yaml.safe_load 的唯一封装（调用方不再各自 open）
+    unit_files(dirs)            活单元文件 [(集目录, 路径)]：跳过 `_`/`.` 段、根上散放 yaml、sub/
+    sub_files(dirs)             sub/*.yaml 标签库 [(集目录, 路径)]
+    item_layer_map(dirs)        item id → 层号（L1…L8；小层取 owner）
 
 口径（与改前的 skill_intake.load_ruleset 逐条一致）：
   · 只读 L*/ 下的 yaml；`_` 开头的备份目录与 packs/sub 跳过；
@@ -34,7 +42,7 @@ FALLBACK_DEFAULT = os.path.join("rulesets", "v0.1_antidestroy")
 # 条目里会被搬进 dict 的字段（与旧 load_ruleset 完全一致）
 ITEM_KEYS = ("name", "ask", "source", "fail_hint", "spec")
 # 判「同 id 是否同内容」时不参与比较的字段：它们只说明条目从哪来
-NON_CONTENT_KEYS = ("file", "_from")
+NON_CONTENT_KEYS = ("file", "_file", "_from")
 
 _ID_RE = re.compile(r"^- id:\s*\S")
 _KEY_RE = re.compile(r"^  ([a-z_]+):(.*)$")
@@ -114,7 +122,14 @@ def available_sets():
 
 
 def _looks_like_set(rs_dir):
-    return os.path.isdir(rs_dir) and bool(_files(rs_dir))
+    """有活判据（L*/ 下的 yaml）或有生成好的包（packs/*.yaml）就算一套集。
+
+    packs-only 的集（自检临时集、只交付三包的风格包）也算：plan / judge 的单元本来就是
+    「整份单元文件」这一级，缺 L* 源文件不该判它不存在。
+    """
+    if not os.path.isdir(rs_dir):
+        return False
+    return bool(_files(rs_dir)) or bool(glob.glob(os.path.join(rs_dir, "packs", "*.yaml")))
 
 
 # ---------------------------------------------------------------- find_ruleset
@@ -139,7 +154,8 @@ def find_ruleset(name_or_path):
     for c in cands:
         if os.path.isdir(c):
             raise RulesetNotFound(
-                "规则集目录里没有 L*/ 下的 yaml：%s" % _rel(os.path.abspath(c)))
+                "规则集目录里既没有 L*/ 下的 yaml，也没有 packs/*.yaml：%s"
+                % _rel(os.path.abspath(c)))
     raise RulesetNotFound("找不到规则集：%s（可用：%s）"
                           % (nm, "、".join(available_sets()) or "无"))
 
@@ -242,7 +258,8 @@ def _parse_file(path, rs_dir):
         block = lines[i:end]
         item = {"id": block[0].split(":", 1)[1].strip(),
                 "layer": file_layer,
-                "file": _rel(path)}
+                "file": _rel(path),
+                "_file": os.path.abspath(path)}
         j = 1
         while j < len(block):
             m = _KEY_RE.match(block[j])
@@ -264,8 +281,106 @@ def _parse_file(path, rs_dir):
 
 
 def _content(item):
-    """判同 id 是否同内容：去掉 file/_from 后的可比较视图。"""
+    """判同 id 是否同内容：去掉 file/_file/_from 后的可比较视图。"""
     return {k: v for k, v in item.items() if k not in NON_CONTENT_KEYS}
+
+
+# ---------------------------------------------------------------- 整份单元文件
+
+def layer_key(text):
+    """`L4 分镜` / `A 事实` / `SUB 武戏` → `L4` / `A` / `SUB`（与 pipeline._lkey 同一正则）。"""
+    m = re.match(r"\s*([A-Za-z]\d*)", str(text or ""))
+    return m.group(1).upper() if m else ""
+
+
+def spec_text(spec=None):
+    """参数 > 环境变量 PROMPTGATE_RULESET > 默认集 → spec 串（'A+B' 原样保留）。
+
+    壳脚本之间靠这一个串传规则集：写进 env 后子进程（judge）解析出同一串目录。
+    """
+    nm = (spec if spec is not None else os.environ.get("PROMPTGATE_RULESET") or "").strip()
+    return nm or FALLBACK_DEFAULT
+
+
+def set_dirs(spec=None):
+    """spec 串（含 env / 默认集）→ 目录列表（绝对路径，含 includes 展开）。失败抛 RulesetError。"""
+    return parse_spec(spec_text(spec))
+
+
+def read_doc(path):
+    """一次 yaml.safe_load（整份单元文件）。坏文件 → {}（调用方自己判空并报错）。"""
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            d = yaml.safe_load(f)
+    except Exception:  # noqa: BLE001 —— 坏 yaml 由调用方按「读不到」处理
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def is_live_unit(path, rs_dir):
+    """活单元判据（judge.all_unit_files / pipeline.load_unit_meta 共用，改前两处各写一份）：
+
+    · 任何一段路径以 `_` 或 `.` 开头（`_bak_…/`、`_已合并/`、`.git/`）→ 备份，不是活规则；
+    · 规则集根上散放的 `*.yaml`（`META.yaml` 等）是集元信息，不是单元；
+    · `sub/` 是标签库，按标签并入 A/B/C，不是独立单元；
+    · `packs/` 保留：三包就是主线要跑的那 3 个单元。
+    """
+    segs = os.path.relpath(path, rs_dir).replace("\\", "/").split("/")
+    if any(s.startswith(("_", ".")) for s in segs):
+        return False
+    if len(segs) < 2 or segs[0] == "sub":
+        return False
+    return True
+
+
+def unit_files(dirs):
+    """活单元 yaml：[(集目录, 绝对路径)]，按集序、集内路径排序。dirs 可以是目录或目录列表。"""
+    if isinstance(dirs, str):
+        dirs = [dirs]
+    out = []
+    for d in dirs:
+        for p in sorted(glob.glob(os.path.join(d, "**", "*.yaml"), recursive=True)):
+            if is_live_unit(p, d):
+                out.append((d, p))
+    return out
+
+
+def sub_files(dirs):
+    """`sub/*.yaml` 标签库：[(集目录, 绝对路径)]，按集序、集内路径排序。"""
+    if isinstance(dirs, str):
+        dirs = [dirs]
+    out = []
+    for d in dirs:
+        for p in sorted(glob.glob(os.path.join(d, "sub", "*.yaml"))):
+            if os.path.basename(p).startswith(("_", ".")):
+                continue
+            out.append((d, p))
+    return out
+
+
+def item_layer_map(dirs):
+    """item id → 层号（L1…L8）。以 L*/ 母规则为准，小层（sub/）取 `owner`。
+
+    包跑时结果的 layer 是「B 拍摄」，分不出层；报告按层统计就靠这张映射。
+    """
+    if isinstance(dirs, str):
+        dirs = [dirs]
+    m = {}
+    for d in dirs:
+        for p in sorted(glob.glob(os.path.join(d, "L*", "**", "*.yaml"), recursive=True)):
+            inner = os.path.relpath(p, d).replace("\\", "/").split("/")[:-1]
+            if any(s.startswith(("_", ".")) or s in ("packs", "sub") for s in inner):
+                continue
+            doc = read_doc(p)
+            lk = layer_key(doc.get("layer"))
+            for it in (doc.get("items") or []):
+                if isinstance(it, dict) and it.get("id"):
+                    m[it["id"]] = layer_key(it.get("owner")) or lk
+        for _root, p in sub_files([d]):
+            for it in (read_doc(p).get("items") or []):
+                if isinstance(it, dict) and it.get("id"):
+                    m[it["id"]] = layer_key(it.get("owner")) or m.get(it["id"], "")
+    return m
 
 
 # ---------------------------------------------------------------- load

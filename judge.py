@@ -43,11 +43,9 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-try:
-    import yaml
-except ImportError:
-    print("需要 pyyaml：pip install pyyaml")
-    sys.exit(2)
+# 规则集的解析与「整份单元文件」的读法都只有一个实现：ruleset_loader.py。
+# 本文件不再自己 glob rulesets/、不再自己 open yaml（单元名→文件的映射仍按文件名/unit 字段）。
+import ruleset_loader as rl
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULES_DIR = os.path.join(HERE, "rules")        # 老版：单规则/层，老命令 run/merge/verify 用
@@ -55,54 +53,44 @@ OUT_DIR = os.path.join(HERE, "out")
 REPORTS_DIR = os.path.join(HERE, "reports")
 
 # ── 规则集（判定单元所在目录）：CLI --ruleset > 环境变量 PROMPTGATE_RULESET > 默认集 ──
-# 规则集目录统一是 <HERE>/rulesets/<版本>/（v0.1_antidestroy 为初版定稿），跑的时候点名即可。
-# 新命令 unit/units/merge-unit 全部走 units_dir()，不再写死任何目录名。
+# 解析、glob、读文件都在 ruleset_loader：名/相对路径/绝对路径/`A+B` 叠加、includes、default 标记
+# 一个入口管到底。本文件只负责「按 spec 拿目录 → 按目录列单元 → 按名取一份单元」。
 DEFAULT_RULESET = "rulesets/v0.1_antidestroy"   # 默认集（相对 HERE 的路径；换集用 --ruleset）
 RULESETS_DIR = os.path.join(HERE, "rulesets")
 
 
-def _looks_like_ruleset(path):
-    """一个目录算规则集：含 packs/ 或 L1_space/（有实体单元，不是空骨架）。"""
-    return (os.path.isdir(path)
-            and (os.path.isdir(os.path.join(path, "packs"))
-                 or os.path.isdir(os.path.join(path, "L1_space"))))
-
-
-def _ruleset_candidates(name):
-    """规则集名/相对路径 → 候选目录：先按相对 HERE 的路径，再按 rulesets/<名>。"""
-    return (os.path.join(HERE, name), os.path.join(RULESETS_DIR, name))
+def _rs_dirs():
+    """当前规则集目录列表（`A+B` 叠加时多于一个）。解析失败 → 【参数错】+ exit 2。"""
+    try:
+        return rl.set_dirs()
+    except rl.RulesetError as e:
+        print("【参数错】%s" % e)
+        raise SystemExit(2)
 
 
 def available_rulesets():
     """可用的规则集（相对 HERE 的路径，如 rulesets/v0.1_antidestroy），报错时列给人看。"""
-    out, seen = [], set()
-    names = [DEFAULT_RULESET] + [os.path.basename(p)
-                                for p in sorted(glob.glob(os.path.join(RULESETS_DIR, "*")))]
-    for nm in names:
-        for cand in _ruleset_candidates(nm):
-            if _looks_like_ruleset(cand):
-                key = os.path.abspath(cand)
-                if key not in seen:
-                    seen.add(key)
-                    out.append(os.path.relpath(key, HERE).replace("\\", "/"))
-                break
-    return out
+    return [os.path.relpath(os.path.join(RULESETS_DIR, n), HERE).replace("\\", "/")
+            for n in rl.available_sets()]
 
 
 def resolve_ruleset(name=None):
-    """规则集名/相对路径 → 绝对路径。先试 <HERE>/<名>，再试 <HERE>/rulesets/<名>；都没有 → exit 2。"""
-    nm = (name or os.environ.get("PROMPTGATE_RULESET") or DEFAULT_RULESET).strip() or DEFAULT_RULESET
-    for cand in _ruleset_candidates(nm):
-        if _looks_like_ruleset(cand):
-            return os.path.abspath(cand)
-    avail = available_rulesets()
-    print("【参数错】找不到规则集：%s（可用：%s）" % (nm, "、".join(avail) if avail else "无"))
-    raise SystemExit(2)
+    """规则集名/路径/`A+B` → 绝对路径（老入口，单集语义：叠加取第一个目录）。"""
+    try:
+        return rl.set_dirs(name)[0]
+    except rl.RulesetError as e:
+        print("【参数错】%s" % e)
+        raise SystemExit(2)
+
+
+def units_dirs():
+    """当前规则集目录列表（`A+B` 时多于一个）。所有单元扫描都走它。"""
+    return _rs_dirs()
 
 
 def units_dir():
-    """当前规则集目录（绝对路径）。所有单元扫描/加载都走它。"""
-    return resolve_ruleset()
+    """当前规则集目录（绝对路径）；单集调用方（自检、报告）按它取。"""
+    return units_dirs()[0]
 
 # 命名去重工具统一放 pipeline.py，两处共用（同秒重跑不再互相覆盖）
 try:
@@ -156,10 +144,10 @@ def load_layer(layer):
     for path in layer_files():
         base = os.path.splitext(os.path.basename(path))[0]
         if base == layer:
-            return yaml.safe_load(io.open(path, encoding="utf-8")), path
+            return rl.read_doc(path), path
     # 退化：按 layer 字段找
     for path in layer_files():
-        d = yaml.safe_load(io.open(path, encoding="utf-8"))
+        d = rl.read_doc(path)
         if d.get("layer") == layer:
             return d, path
     raise SystemExit("找不到层：%s（可用：%s）"
@@ -966,51 +954,70 @@ def _rel_segs(path):
     return os.path.relpath(path, units_dir()).split(os.sep)
 
 
-def all_unit_files():
-    """新版单元只扫当前规则集目录（units_dir()），不碰老的 RULES_DIR。
+def _merge_unit_items(base, extra):
+    """叠加集里同名单元出现两次：条目按 id 合并（先出现的留着，不静默改内容）。"""
+    have = {it.get("id") for it in (base.get("items") or []) if isinstance(it, dict)}
+    for it in (extra.get("items") or []):
+        if isinstance(it, dict) and it.get("id") and it["id"] in have:
+            continue
+        base.setdefault("items", []).append(it)
 
-    三处必须跳过的坑（跳不过就会重复判、计划翻倍、或直接崩）：
-      · 任何一段路径以 `_` 或 `.` 开头（`_bak_20261205_宽松判定/`、`_已合并/`、`_旧版/`、`.git/`）——
-        备份不是活规则。只排 `_已合并`/`_旧版` 时 `_bak_…` 会被当活规则扫进来：
-        老层 L1–L8 每层两份、--plan 合计 25 次（应为 11），真跑 `--layers L4`
-        还会新旧两份规则一起跑。
-      · `sub/` 是标签规则库（按标签并入 A/B/C 的条目），不是独立跑的单元；
-        由 load_unit() 按名单独加载（selfcheck / 并入账 / PROMPTGATE_SUB_TAGS 用）。
-      · 规则集根上散放的 `*.yaml`（如别人在加的 `META.yaml`）是集元信息，不是单元 ——
-        扫进来 `layer` 为空，cmd_units 会在 `.split()[0]` 上 IndexError 崩掉。
-      · `packs/` 不跳过：三包（A/B/C）就是主线要跑的 3 个单元，跳了 --all 就没东西跑。
+
+def all_units():
+    """当前规则集下所有活单元（整份单元文件）；`A+B` 叠加时同名单元合并条目。
+
+    跳过哪些文件由 ruleset_loader.is_live_unit 一处判定（`_bak_…/`、`_已合并/`、`sub/`、
+    根上散放的 META.yaml 都不算单元；`packs/` 的 A/B/C 算主线要跑的 3 个单元）。
+    每份带 `_path`（绝对路径）与 `_file`（文件名去扩展名）。
     """
-    root = units_dir()
-    out = []
-    for p in glob.glob(os.path.join(root, "**", "*.yaml"), recursive=True):
-        segs = os.path.relpath(p, root).split(os.sep)
-        if any(s.startswith(("_", ".")) for s in segs):
+    out, seen = [], {}
+    for _root, path in rl.unit_files(units_dirs()):
+        name = os.path.splitext(os.path.basename(path))[0]
+        d = rl.read_doc(path)
+        if not d:
             continue
-        if len(segs) < 2:          # 规则集根上的散放 yaml（META.yaml 等）不是单元
+        if name in seen:
+            _merge_unit_items(seen[name], d)
             continue
-        if segs[0] == "sub":
-            continue
-        out.append(p)
-    return sorted(out)
+        d["_path"] = path
+        d["_file"] = name
+        seen[name] = d
+        out.append(d)
+    return out
+
+
+def all_unit_files():
+    """新版单元只扫当前规则集目录（units_dirs()），不碰老的 RULES_DIR。"""
+    return [d["_path"] for d in all_units()]
 
 
 def all_rule_files():
     """load_unit 能按名加载的全部规则文件 = 单元（老层 + 三包）+ 小层标签库。"""
-    return sorted(all_unit_files() + glob.glob(os.path.join(units_dir(), "sub", "*.yaml")))
+    return sorted(all_unit_files() + [p for _r, p in rl.sub_files(units_dirs())])
 
 
 def load_unit(name):
-    """按文件名或 unit 字段加载一个判定单元（含 sub/ 下的标签库）。"""
-    for path in all_rule_files():
-        base = os.path.splitext(os.path.basename(path))[0]
-        if base == name:
-            d = yaml.safe_load(io.open(path, encoding="utf-8"))
-            d["_path"] = path
-            d["_file"] = base
+    """按文件名或 unit 字段加载一个判定单元（含 sub/ 下的标签库）。
+
+    单元名→文件的映射不变：先按文件名（去扩展名）比，再按 `unit:` 字段比；
+    叠加集里同名单元已在 all_units() 合并过条目，这里取到的就是合并后的那一份。
+    """
+    for d in all_units():
+        if d.get("_file") == name:
             return d
-    for path in all_rule_files():
-        d = yaml.safe_load(io.open(path, encoding="utf-8"))
+    for _root, path in rl.sub_files(units_dirs()):
+        if os.path.splitext(os.path.basename(path))[0] == name:
+            d = rl.read_doc(path)
+            if d:
+                d["_path"] = path
+                d["_file"] = name
+                return d
+    for d in all_units():
         if d.get("unit") == name:
+            return d
+    for _root, path in rl.sub_files(units_dirs()):
+        d = rl.read_doc(path)
+        if d and d.get("unit") == name:
             d["_path"] = path
             d["_file"] = os.path.splitext(os.path.basename(path))[0]
             return d
@@ -1270,15 +1277,14 @@ def cmd_units(_args):
     print("-" * 100)
     total = 0
     n_units = 0
-    for path in all_unit_files():
-        d = yaml.safe_load(io.open(path, encoding="utf-8"))
+    for d in all_units():
         if d.get("layer") in ("format", "syntax"):
             continue
         items = unit_items(d)
         total += len(items)
         n_units += 1
         print("%-22s %-10s %-5d %-14s %s" % (
-            os.path.splitext(os.path.basename(path))[0], (d.get("layer") or "")[:10],
+            d.get("_file"), (d.get("layer") or "")[:10],
             len(items), d.get("applies_if", ""),
             (d.get("applies_hint") or d.get("layer_desc") or "")[:36]))
     print("-" * 100)
@@ -1383,21 +1389,17 @@ def cmd_run_unit(args):
     raw0 = io.open(args.file, encoding="utf-8").read()
     feats = detect_features(raw0)
     if args.all:
+        units = all_units()
         targets = []
-        for path in all_unit_files():
-            d = yaml.safe_load(io.open(path, encoding="utf-8"))
+        _has_packs = any(rl.layer_key(u.get("layer")) in ("A", "B", "C") for u in units)
+        for d in units:
             if d.get("layer") in ("format", "syntax"):
                 continue
             if (d.get("layer") or "").startswith("SUB"):
                 continue
-            _has_packs = os.path.isdir(os.path.join(units_dir(), "packs")) and \
-                any(os.path.basename(x) in ("A.yaml", "B.yaml", "C.yaml")
-                    for x in glob.glob(os.path.join(units_dir(), "packs", "*.yaml")))
             _lk = (d.get("layer") or "").split()[0]
             if _has_packs and _lk in ("L1", "L2", "L3", "L4", "L5", "L6", "L8"):
                 continue   # 切到三包后，成员层不再单独跑（避免与 A/B/C 重复）   # 小层包只由 step_run --sub 在标签命中时跑，--all 不许带跑
-            d["_path"] = path
-            d["_file"] = os.path.splitext(os.path.basename(path))[0]
             ok, why = should_run(d, feats)
             if ok:
                 targets.append(d)
@@ -1730,7 +1732,7 @@ def cmd_list(_args):
     print("========== 规则库 ==========")
     tr = ta = 0
     for path in layer_files():
-        d = yaml.safe_load(io.open(path, encoding="utf-8"))
+        d = rl.read_doc(path)
         rules = d.get("rules", [])
         r = sum(1 for x in rules if x.get("engine") == "regex")
         a = sum(1 for x in rules if x.get("engine") == "ai")
@@ -1840,9 +1842,15 @@ def main():
                   % "/".join(VALID_REASONING))
             return 2
 
-    # 规则集解析（--ruleset > PROMPTGATE_RULESET > 默认集）：写进 env，后面所有 units_dir() 都用它
+    # 规则集解析（--ruleset > PROMPTGATE_RULESET > 默认集）：写进 env（`A+B` 原样），
+    # 后面所有 units_dirs()/load_unit() 与子进程都按同一个 spec 串解析
     if getattr(args, "ruleset", None):
-        os.environ["PROMPTGATE_RULESET"] = resolve_ruleset(args.ruleset)
+        try:
+            rl.set_dirs(args.ruleset)      # 名字/路径错在这里就报，不等到跑单元
+        except rl.RulesetError as e:
+            print("【参数错】%s" % e)
+            return 2
+        os.environ["PROMPTGATE_RULESET"] = args.ruleset.strip()
 
     # 旧单规则通道已封：run/merge 直接进 cmd_* 打【拒用】并 exit 2。
     # 放在 token 闸之前，让拒用信息不被「缺 token」覆盖；token 闸只管 unit。

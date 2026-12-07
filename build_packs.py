@@ -2,7 +2,10 @@
 """生成三个包：A 事实(L1+L2) / B 拍摄(L4+L3+L5) / C 语法(L6+L8)。
 
 源：<规则集>/L*/*.yaml（保留，作为人改的母体）；产物：<规则集>/packs/{A,B,C}.yaml。
-规则集默认 rulesets/v0.1_antidestroy，可换：--ruleset <名或路径> / PROMPTGATE_RULESET=<名或路径>。
+规则集解析与文件读取都走 ruleset_loader（唯一实现，与 judge/pipeline/check_sources 同一套）；
+默认集 rulesets/v0.1_antidestroy，可换：--ruleset <名或路径> / PROMPTGATE_RULESET=<名或路径>。
+叠加（`A+B`）不支持生成：三包要落到某一个集目录里，叠加出来的包没有归属（分别生成即可）。
+
 漂移由 selfcheck 断言（packs 必须等于源重新生成的结果）。
 """
 import argparse
@@ -12,65 +15,58 @@ import glob
 import sys
 import yaml
 
+import ruleset_loader as rl
+
 ROOT = os.path.dirname(os.path.abspath(__file__))  # 不再硬编码：母版/试验目录各自指向自己
 PACKS = [
     ("A", "A 事实", "事实（空间＋演出）", ["L1", "L2"]),
     ("B", "B 拍摄", "拍摄（分镜＋配音＋可见集）", ["L4", "L3", "L5"]),
     ("C", "C 语法", "语法（写法＋分段）", ["L6", "L8"]),
 ]
-SKIP = ("_bak", "_已合并", "_旧版")
-
 # ── 规则集解析：与 judge.py / pipeline.py 同一套（CLI > env > 默认集）──
-DEFAULT_RULESET = "rulesets/v0.1_antidestroy"   # 默认集（相对 HERE 的路径；换集用 --ruleset）
+DEFAULT_RULESET = "rulesets/v0.1_antidestroy"   # 默认集（相对 ROOT 的路径；换集用 --ruleset）
 RULESETS_DIR = os.path.join(ROOT, "rulesets")
 
-
-def _looks_like_ruleset(path):
-    """一个目录算规则集：含 packs/ 或 L1_space/（有实体单元，不是空骨架）。"""
-    return (os.path.isdir(path)
-            and (os.path.isdir(os.path.join(path, "packs"))
-                 or os.path.isdir(os.path.join(path, "L1_space"))))
-
-
-def _ruleset_candidates(name):
-    """规则集名/相对路径 → 候选目录：先按相对 ROOT 的路径，再按 rulesets/<名>。"""
-    return (os.path.join(ROOT, name), os.path.join(RULESETS_DIR, name))
+LAST_COUNTS = {}        # 上一次 build() 每包生成条数（--dry-run 打印用，不回读 yaml）
 
 
 def available_rulesets():
     """可用的规则集（相对 ROOT 的路径，如 rulesets/v0.1_antidestroy），报错时列给人看。"""
-    out, seen = [], set()
-    names = [DEFAULT_RULESET] + [os.path.basename(p)
-                                for p in sorted(glob.glob(os.path.join(RULESETS_DIR, "*")))]
-    for nm in names:
-        for cand in _ruleset_candidates(nm):
-            if _looks_like_ruleset(cand):
-                key = os.path.abspath(cand)
-                if key not in seen:
-                    seen.add(key)
-                    out.append(os.path.relpath(key, ROOT).replace("\\", "/"))
-                break
-    return out
+    return [os.path.relpath(os.path.join(RULESETS_DIR, n), ROOT).replace("\\", "/")
+            for n in rl.available_sets()]
 
 
 def resolve_ruleset(name=None):
-    """规则集名/相对路径 → 绝对路径。先试 <ROOT>/<名>，再试 <ROOT>/rulesets/<名>；都没有 → exit 2。"""
-    nm = (name or os.environ.get("PROMPTGATE_RULESET") or DEFAULT_RULESET).strip() or DEFAULT_RULESET
-    for cand in _ruleset_candidates(nm):
-        if _looks_like_ruleset(cand):
-            return os.path.abspath(cand)
-    avail = available_rulesets()
-    print("【参数错】找不到规则集：%s（可用：%s）" % (nm, "、".join(avail) if avail else "无"))
-    raise SystemExit(2)
+    """规则集名/路径 → 绝对路径（单集）。名字错或写成 `A+B` → exit 2。"""
+    spec = (name or "").strip() or rl.spec_text()
+    try:
+        dirs = rl.set_dirs(spec)
+    except rl.RulesetError as e:
+        print("【参数错】%s" % e)
+        raise SystemExit(2)
+    if len(dirs) > 1:
+        print("【参数错】build_packs 只生成单集的三包：%s 是叠加写法，三包没有归属目录；"
+              "请对每一集分别跑一次。" % "+".join(os.path.basename(d) for d in dirs))
+        raise SystemExit(2)
+    return dirs[0]
+
+
+def layer_docs(key, ruleset=None):
+    """该层（L1…L8）下的单元文件 [(doc, path)]；没有 → []。跳过备份目录与 sub/。"""
+    root = resolve_ruleset(ruleset)
+    out = []
+    for f in sorted(glob.glob(os.path.join(root, "%s_*" % key, "**", "*.yaml"), recursive=True)):
+        segs = os.path.relpath(f, root).replace("\\", "/").split("/")[:-1]
+        if any(s.startswith(("_", ".")) or s in ("packs", "sub") for s in segs):
+            continue
+        out.append((rl.read_doc(f), f))
+    return out
 
 
 def load_layer(key, ruleset=None):
-    root = resolve_ruleset(ruleset)
-    for f in sorted(glob.glob(os.path.join(root, "%s_*/*.yaml" % key))):
-        if any(x in f for x in SKIP):
-            continue
-        return yaml.safe_load(io.open(f, encoding="utf-8")), f
-    return None, None
+    """该层第一个单元文件 → (doc, path)；没有 → (None, None)。（老签名，保留）"""
+    got = layer_docs(key, ruleset)
+    return got[0] if got else (None, None)
 
 
 def build(dry=False, ruleset=None):
@@ -83,13 +79,14 @@ def build(dry=False, ruleset=None):
     for pid, layer, desc, members in PACKS:
         items = []
         for L in members:
-            d, f = load_layer(L, ruleset)
-            if not d:
+            docs = layer_docs(L, ruleset)
+            if not docs:
                 raise SystemExit("缺层文件：%s（规则集 %s）" % (L, root))
-            for it in (d.get("items") or []):
-                it2 = dict(it)
-                it2["_layer"] = L
-                items.append(it2)
+            for d, _f in docs:
+                for it in (d.get("items") or []):
+                    it2 = dict(it)
+                    it2["_layer"] = L
+                    items.append(it2)
         fmt = ["  逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；",
                "  **不要引用证据原文**。通过/不适用只写判定；不通过必须给两个字段：",
                "    ｜ 缺失：<缺什么，≤15 字> ｜ 改法：「<能直接粘进提示词的一句英文；指名写哪个主体/哪个数值>」",
@@ -107,6 +104,7 @@ def build(dry=False, ruleset=None):
             "output_format": "\n".join(fmt) + "\n",
         }
         text = yaml.safe_dump(doc, allow_unicode=True, sort_keys=False, width=200)
+        LAST_COUNTS[pid] = len(items)
         p = os.path.join(outdir, "%s.yaml" % pid)
         if dry:
             made[pid] = text
@@ -125,7 +123,7 @@ if __name__ == "__main__":
     _a = ap.parse_args()
     print("规则集：%s" % resolve_ruleset(_a.ruleset))   # 名字错在这里就 exit 2
     if _a.dry_run:
-        _m = build(dry=True, ruleset=_a.ruleset)
-        print({k: len(yaml.safe_load(v)["items"]) for k, v in _m.items()})
+        build(dry=True, ruleset=_a.ruleset)
+        print(dict(LAST_COUNTS))
         sys.exit(0)
     print(build(ruleset=_a.ruleset))

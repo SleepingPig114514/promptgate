@@ -31,66 +31,62 @@ import subprocess
 import sys
 import time
 
+# 规则集的解析与「整份单元文件」的读法只有一个实现：ruleset_loader.py。
+import ruleset_loader as rl
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPORTS_DIR = os.path.join(HERE, "reports")
 OUT_DIR = os.path.join(HERE, "out")
 LEDGER_PATH = os.path.join(HERE, "_run_ledger.json")
 
 # ── 规则集（判定单元目录）：CLI --ruleset > 环境变量 PROMPTGATE_RULESET > 默认集 ──
-# 与 judge.py 同一套解析规则（两个脚本各留一份实现，避免互相 import 成环）。
+# 解析、glob、读文件都只有一个实现：ruleset_loader.py（与 judge.py 同一入口），
+# 支持名/相对路径/绝对路径/`A+B` 叠加/includes。本文件只做「spec → 目录 → 单元元信息」。
 DEFAULT_RULESET = "rulesets/v0.1_antidestroy"   # 默认集（相对 HERE 的路径；换集用 --ruleset）
 RULESETS_DIR = os.path.join(HERE, "rulesets")
 
 
-def _looks_like_ruleset(path):
-    """一个目录算规则集：含 packs/ 或 L1_space/（有实体单元，不是空骨架）。"""
-    return (os.path.isdir(path)
-            and (os.path.isdir(os.path.join(path, "packs"))
-                 or os.path.isdir(os.path.join(path, "L1_space"))))
-
-
-def _ruleset_candidates(name):
-    """规则集名/相对路径 → 候选目录：先按相对 HERE 的路径，再按 rulesets/<名>。"""
-    return (os.path.join(HERE, name), os.path.join(RULESETS_DIR, name))
-
-
 def available_rulesets():
     """可用的规则集（相对 HERE 的路径，如 rulesets/v0.1_antidestroy），报错时列给人看。"""
-    out, seen = [], set()
-    names = [DEFAULT_RULESET] + [os.path.basename(p)
-                                for p in sorted(glob.glob(os.path.join(RULESETS_DIR, "*")))]
-    for nm in names:
-        for cand in _ruleset_candidates(nm):
-            if _looks_like_ruleset(cand):
-                key = os.path.abspath(cand)
-                if key not in seen:
-                    seen.add(key)
-                    out.append(os.path.relpath(key, HERE).replace("\\", "/"))
-                break
-    return out
+    return [os.path.relpath(os.path.join(RULESETS_DIR, n), HERE).replace("\\", "/")
+            for n in rl.available_sets()]
 
 
 def resolve_ruleset(name=None):
-    """规则集名/相对路径 → 绝对路径。先试 <HERE>/<名>，再试 <HERE>/rulesets/<名>；都没有 → exit 2。"""
-    nm = (name or os.environ.get("PROMPTGATE_RULESET") or DEFAULT_RULESET).strip() or DEFAULT_RULESET
-    for cand in _ruleset_candidates(nm):
-        if _looks_like_ruleset(cand):
-            return os.path.abspath(cand)
-    avail = available_rulesets()
-    print("【参数错】找不到规则集：%s（可用：%s）" % (nm, "、".join(avail) if avail else "无"))
-    raise SystemExit(2)
+    """规则集名/路径/`A+B` → 绝对路径（老入口，单集语义：叠加取第一个目录）。"""
+    try:
+        return rl.set_dirs(name)[0]
+    except rl.RulesetError as e:
+        print("【参数错】%s" % e)
+        raise SystemExit(2)
+
+
+def ruleset_spec():
+    """当前规则集 spec 串（`A+B` 原样保留）：写进 env 给 judge 子进程，两边解析同一串目录。"""
+    return rl.spec_text()
+
+
+def rules_dirs():
+    """当前规则集目录列表（`A+B` 时多于一个）。"""
+    try:
+        return rl.set_dirs()
+    except rl.RulesetError as e:
+        print("【参数错】%s" % e)
+        raise SystemExit(2)
 
 
 def rules_dir():
     """当前规则集目录（绝对路径）：单元（L*/）与三包（packs/）都在它下面。"""
-    return resolve_ruleset()
+    return rules_dirs()[0]
 
 
 def ruleset_name():
-    """当前规则集的显示名（报告/日志用）：相对 HERE 的路径，如 rulesets/v0.1_antidestroy。"""
-    d = rules_dir()
-    rel = os.path.relpath(d, HERE).replace("\\", "/")
-    return rel if not rel.startswith("..") else os.path.basename(d)
+    """当前规则集的显示名（报告/日志用）：单集是相对 HERE 的路径，叠加写成 `A+B`。"""
+    dirs = rules_dirs()
+    if len(dirs) > 1:
+        return "+".join(os.path.basename(d) for d in dirs)
+    rel = os.path.relpath(dirs[0], HERE).replace("\\", "/")
+    return rel if not rel.startswith("..") else os.path.basename(dirs[0])
 
 
 def _ledger_sig(d):
@@ -293,34 +289,15 @@ def _tier_of(layer_key):
 
 def _item_layer_map():
     """item id -> 层号（L1…L8）。包跑时结果 layer 是「B 拍摄」，分不出层，
-    所以从当前规则集母规则现建映射；小层规则取 owner。"""
+    所以从当前规则集母规则现建映射；glob 与读法都在 ruleset_loader（小层取 owner）。"""
     global _ITEM_LAYER
     if _ITEM_LAYER is not None:
         return _ITEM_LAYER
-    m = {}
     try:
-        import yaml
-    except ImportError:
-        yaml = None
-    if yaml:
-        for path in sorted(glob.glob(os.path.join(rules_dir(), "**", "*.yaml"),
-                                     recursive=True)):
-            low = path.replace("\\", "/")
-            if "/packs/" in low or "_bak" in low or "_已合并" in low or "_旧" in low:
-                continue
-            try:
-                d = yaml.safe_load(io.open(path, encoding="utf-8"))
-            except Exception:
-                continue
-            if not isinstance(d, dict):
-                continue
-            lk = _lkey(d.get("layer"))
-            for it in (d.get("items") or []):
-                if not isinstance(it, dict) or not it.get("id"):
-                    continue
-                m[it["id"]] = _lkey(it.get("owner")) or lk
-    _ITEM_LAYER = m
-    return m
+        _ITEM_LAYER = rl.item_layer_map(rules_dirs())
+    except Exception:
+        _ITEM_LAYER = {}
+    return _ITEM_LAYER
 
 
 def _item_layer(iid, fallback=""):
@@ -1100,39 +1077,47 @@ CONDITIONAL = {
 
 
 def _is_live_unit(path):
-    """当前规则集下的活单元：跳过任何 `_`/`.` 开头的路径段（备份/合并目录）、`sub/` 标签库、
-    以及规则集根上散放的 `*.yaml`（META.yaml 之类，不是单元）。
-
-    与 judge.all_unit_files() 同一判据 —— 否则 `--layers L4` 会把
-    `_bak_…/L4_storyboard/` 一起当活规则跑（新旧两份同时跑）。
-    """
-    root = rules_dir()
-    segs = os.path.relpath(path, root).split(os.sep)
-    if any(s.startswith(("_", ".")) for s in segs):
-        return False
-    if len(segs) < 2 or segs[0] == "sub":
-        return False
-    return True
+    """当前规则集下的活单元：判据在 ruleset_loader.is_live_unit（备份目录、sub/、根上散放 yaml 都不算）。"""
+    return rl.is_live_unit(path, rules_dir())
 
 
 def load_unit_meta():
-    """读出当前规则集下所有单元的元信息（含 packs/ 的 A/B/C）。"""
+    """读出当前规则集下所有单元的元信息（含 packs/ 的 A/B/C）。
+
+    判据数从 ruleset_loader 的去重条目算：`A+B` 叠加时同 id 同内容只算一次，
+    所以两种口径（按层 L1–L8、按包 A/B/C）都等于同一批判据的总数。
+    规则集里只有 packs/、没有 L*/ 源文件时（自检临时集、只交付三包的风格包），
+    退回包内条目数 —— 否则会读成 0 条、计划看起来像没判据。
+    """
+    dirs = rules_dirs()
     try:
-        import yaml
-    except ImportError:
+        items, _meta = rl.load(ruleset_spec())
+    except rl.RulesetError as e:
+        print("【参数错】%s" % e)
         return []
-    out = []
-    for path in sorted(glob.glob(os.path.join(rules_dir(), "**", "*.yaml"),
-                                 recursive=True)):
-        if not _is_live_unit(path):
+    per_layer = {}
+    for it in items:
+        _k = _lkey(it.get("layer"))
+        per_layer[_k] = per_layer.get(_k, 0) + 1
+
+    out, seen = [], set()
+    for _root, path in rl.unit_files(dirs):
+        d = rl.read_doc(path)
+        if not d:
             continue
-        d = yaml.safe_load(io.open(path, encoding="utf-8"))
         layer = d.get("layer") or ""
         key = layer.split()[0] if layer else "?"
+        members = d.get("members") or [key]
+        n = sum(per_layer.get(m, 0) for m in members)
+        if not n:
+            n = len(d.get("items") or d.get("rules") or [])
+        name = d.get("unit") or os.path.splitext(os.path.basename(path))[0]
+        if (key, name) in seen:      # 叠加集里同名的同一单元：只留一行（条目已去重）
+            continue
+        seen.add((key, name))
         out.append({
-            "key": key, "layer": layer,
-            "name": d.get("unit") or os.path.splitext(os.path.basename(path))[0],
-            "items": len(d.get("items") or d.get("rules") or []),
+            "key": key, "layer": layer, "name": name,
+            "items": n,
             "applies_if": d.get("applies_if", "always"),
         })
     return out
@@ -1285,9 +1270,15 @@ def main():
                     help="允许重跑已跑过的层（人工决定用；逐层流程禁止子代理使用）")
     args = ap.parse_args()
 
-    # 规则集解析（--ruleset > PROMPTGATE_RULESET > 默认集）：写进 env，本进程与子进程（judge）同一套
+    # 规则集解析（--ruleset > PROMPTGATE_RULESET > 默认集）：写进 env（`A+B` 原样保留），
+    # 本进程与子进程（judge）按同一个 spec 串解析出同一串目录
     if getattr(args, "ruleset", None):
-        os.environ["PROMPTGATE_RULESET"] = resolve_ruleset(args.ruleset)
+        try:
+            rl.set_dirs(args.ruleset)      # 名字/路径错在这里就 exit 2，不等到跑
+        except rl.RulesetError as e:
+            print("【参数错】%s" % e)
+            return 2
+        os.environ["PROMPTGATE_RULESET"] = args.ruleset.strip()
 
     # 按包覆盖推理档位（--reasoning B=high,C=medium）：并进 env，本进程（_tier_of）与子进程 judge 同一套解析
     if getattr(args, "reasoning", ""):
