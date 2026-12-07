@@ -280,6 +280,62 @@ items:
 
     '
   fail_hint: 把声音字段里的描述删掉，两处都改为 N/A。
+- id: voice_bystander_flat
+  scope: 台词
+  name: 旁人台词平铺如常
+  source: skills/scene-tone-calibration/SKILL.md:41「理所当然、像说天气，不是抱怨、愤慨或冷嘲。」
+  ask: '旁人的台词是否写得理所当然、像说天气，而不是抱怨、愤慨或冷嘲？
+
+    '
+  fail_hint: 把带情绪（抱怨／愤慨／冷嘲）的旁人台词改成陈述天气般的中性句子。
+- id: voice_no_theme_line
+  scope: 台词
+  name: 不许台词直说主题
+  source: skills/scene-tone-calibration/SKILL.md:42「太直，等于替观众总结。」
+  ask: '提示词里是否有角色直接把主题说出来的台词（如「我想出去看看」这类），而不是由动作承担？
+
+    '
+  fail_hint: 删掉直说主题的台词，改由一个动作承担——孩子往外冲、被大人拽回警戒线内、继续玩但没刚才起劲。
+- id: voice_self_mocking_name
+  scope: 台词
+  name: 专名由说话人先自嘲带出
+  source: skills/scene-tone-calibration/SKILL.md:46「正面报名号会把暖场压成葬礼。」
+  ask: '带丧气或庄重感的专名（剧团名、使团名等），是否由说话人自己先笑着带出（如「听着像办丧事的」），而不是一本正经地正面报名号？
+
+    '
+  fail_hint: 把正面报名号的台词改成说话人先自嘲该名号，再顺势带出。
+- id: voice_no_exposition_qna
+  scope: 台词
+  name: 熟人不靠问答解释关系
+  source: skills/scene-tone-calibration/SKILL.md:47「一问一答把两人拉回第一次见面，也把魔术、手艺、默契都降成科普。」
+  ask: '表现两人已很熟时，提示词是否用了「怎么弄的？」「因为……」这类一问一答去解释关系或手艺（且这组问答删掉后戏仍成立）？
+
+    '
+  fail_hint: 删掉这组解释性问答，换成各一个小动作（他抬头笑一下、她回去继续擦杯子）。
+- id: voice_dialogue_from_card
+  scope: 台词
+  name: 台词语感取自角色条
+  source: skills/scene-tone-calibration/SKILL.md:50「没有依据的俏皮话先别写，写完也要能被条目里的一句撑住。」
+  ask: '台词里的俏皮话与语感，是否都能被角色条的「怎么说话」或称谓表原句撑住，而不是按情节需要现编？
+
+    '
+  fail_hint: 把角色条里找不到依据的俏皮话删掉，或改写成角色条原句能支撑的语感。
+- id: voice_no_doom_in_dialogue
+  scope: 台词
+  name: 台词不读出社会完蛋
+  source: skills/scene-tone-calibration/SKILL.md:73「能就重写——它该由观众自己接上。」
+  ask: '只读台词，能从中读出「这个社会已经完蛋」或「主角被欺负」吗（若读出即应重写）？
+
+    '
+  fail_hint: 把读出「社会完蛋／主角被欺负」的台词删掉或改含蓄，让观众自己接上。
+- id: voice_no_hostile_line
+  scope: 台词
+  name: 旁人无恶意台词
+  source: skills/scene-tone-calibration/SKILL.md:75「旁人有没有一句恶意台词？」
+  ask: '旁人是否有任何一句带恶意的台词？
+
+    '
+  fail_hint: 把旁人的恶意台词删掉，或改成权衡后的中性认命台词。
 output_format: '逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；
 
   **不要引用证据原文**，不通过只写「缺失：≤15 字」；引不出原文写「无证据」并按不通过处理。

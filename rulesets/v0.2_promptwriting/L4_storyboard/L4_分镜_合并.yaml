@@ -297,6 +297,30 @@ items:
 
     '
   fail_hint: 把静态图的多镜头合并成一个 [Shot 1] 定格描述。
+- id: sb_social_decline_rhythm
+  scope: 分镜
+  name: 社会冷清用递减节奏堆叠
+  source: skills/scene-tone-calibration/SKILL.md:44「人一个个回家、摊子一个个收、声音一层层少下去。」
+  ask: '表现社会失去生气时，提示词是否用「人一个个回家、摊子一个个收、声音一层层少下去」这类可数的逐层递减镜头，而不是用一句态度词概括？
+
+    '
+  fail_hint: 把「冷清、萧条」这类态度词改成逐层递减的可数镜头（人、摊、声三个层次依次减少）。
+- id: sb_no_comedy_in_key_scene
+  scope: 分镜
+  name: 名场面不加喜剧调味
+  source: skills/scene-tone-calibration/SKILL.md:60「并在它开始的那一帧把喜剧元素全部收掉。」
+  ask: '已经写对的重场／名场面，是否没有掺入搞笑动作，且喜剧元素在它开始的那一帧已全部收掉？
+
+    '
+  fail_hint: 把名场面里的搞笑动作移到它之前，并在它开始那一帧收掉所有喜剧元素。
+- id: sb_event_not_replayed
+  scope: 分镜
+  name: 已完成事件不复演
+  source: skills/scene-tone-calibration/SKILL.md:78「等于把时钟拨回去——比写错细节严重，因为它毁的是因果顺序。」
+  ask: '相邻两幕按时间读一遍，是否出现「前一幕已完成的事，在下一幕又从头演一遍」的复演（把时钟拨回去）？
+
+    '
+  fail_hint: 把已经收尾的事件改成直接承接结果，不再重演过程，保住因果顺序。
 output_format: '逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；
 
   **不要引用证据原文**，不通过只写「缺失：≤15 字」；引不出原文写「无证据」并按不通过处理。

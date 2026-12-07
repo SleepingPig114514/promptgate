@@ -532,6 +532,70 @@ items:
 
     '
   fail_hint: 把静态图里的动作过程句改成定格描述，并补接触点与褶皱。
+- id: act_respond_action
+  scope: 演出
+  name: 旁人搭话主角必给回应动作
+  source: skills/scene-tone-calibration/SKILL.md:38「有人搭话，他抬眼、笑一下、举杯、点头。」
+  ask: '当有旁人向主角搭话时，提示词是否给主角写了可见的回应动作（抬眼、笑、举杯、点头等），而不是只写成「没抬头、应了一声」这类孤傲反应？
+
+    '
+  fail_hint: 把「没抬头，只应了一声」改写成「抬眼、笑一下、点头」这类带身体动作的回应。
+- id: act_no_pity_signs
+  scope: 演出
+  name: 删除心凉类同情符号
+  source: skills/scene-tone-calibration/SKILL.md:39「叹气、凉掉的茶、勉强扯出的笑。」
+  ask: '提示词里是否出现了「心凉」类默认符号（叹气、凉掉的茶、勉强扯出的笑等）用来博取观众同情？
+
+    '
+  fail_hint: 把这些符号改成他手上正在做的寻常活（继续擦杯子、翻单子），不留同情的痕迹。
+- id: act_no_rally_gestures
+  scope: 演出
+  name: 不用振作仪式动作
+  source: skills/scene-tone-calibration/SKILL.md:40「拍脸、深呼吸、攥拳、重新打开仪器」
+  ask: '提示词是否用「振作」类仪式动作（拍脸、深呼吸、攥拳、重新打开仪器）来表现主角的坚持？
+
+    '
+  fail_hint: 删掉这类仪式动作，改成「手上的活一直没停」——瞥一眼驳回单、笑一下、接着干，中间不作停顿。
+- id: act_care_before_ask
+  scope: 演出
+  name: 照顾放在对方开口之前
+  source: skills/scene-tone-calibration/SKILL.md:48「同类动作（提前温好的茶、多摆一副碗筷、已备好的椅子）都要放在需求被说出口之前，且不加一句解释。」
+  ask: '体现照顾的道具动作（提前温好的茶、多摆一副碗筷、备好的椅子）是否都发生在对方开口之前，且没有附加一句解释？
+
+    '
+  fail_hint: 把「对方说苦才拿出糖」改成端茶路上就把糖丢进杯里，并删掉解释。
+- id: act_comedy_is_performance
+  scope: 演出
+  name: 笑点落在演出层
+  source: skills/scene-tone-calibration/SKILL.md:56「把台词全抽掉，这一拍还笑得出来吗？」
+  ask: '这一拍的笑点，把台词全部抽掉后还笑得出来吗（即笑点靠表演与调度，而非只靠台词说出来）？
+
+    '
+  fail_hint: 把「台词说出来的笑点」改成靠站位、节奏、停半拍、手上多做了什么来实现。
+- id: act_favor_detail_not_stated
+  scope: 演出
+  name: 偏爱用微动作不点破
+  source: skills/scene-tone-calibration/SKILL.md:59「这个差别能不能被另一个角色说破？」
+  ask: '表现「他对她不一样」是否只用同一动作的两处细节不同（杯把朝向、多放一块点心）来体现，而没有用台词或音乐点破（这个差别不能被另一个角色说破）？
+
+    '
+  fail_hint: 把说破差异的台词／音乐删掉，改成同一动作的两处细节差别（给客人杯把朝外、给他杯把转顺、多放一块点心）。
+- id: act_expression_independent
+  scope: 演出
+  name: 删表情后戏仍成立
+  source: skills/scene-tone-calibration/SKILL.md:74「成立说明动作已承担叙事；不成立说明你在靠表情解释情绪。」
+  ask: '把主角的所有表情删掉后，这场戏还成立吗（成立说明动作已承担叙事，不成立说明在靠表情解释情绪）？
+
+    '
+  fail_hint: 把依赖表情传达的情绪改由可见动作承担，删掉解释性表情。
+- id: act_child_nature_corrected
+  scope: 演出
+  name: 小孩留天性再被按回
+  source: skills/scene-tone-calibration/SKILL.md:76「必须留一点，再让现实把它按回去（被纠正、被改口、被拽回来），且不解释。」
+  ask: '小孩身上是否留了一点天性，并让现实把它按回去（被纠正、被改口、被拽回来），且不加解释？
+
+    '
+  fail_hint: 给小孩留一个天性动作，再让他被大人纠正或拽回，且不写解释。
 output_format: '逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；
 
   **不要引用证据原文**，不通过只写「缺失：≤15 字」；引不出原文写「无证据」并按不通过处理。

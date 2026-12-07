@@ -238,6 +238,22 @@ items:
 
     '
   fail_hint: 把背面描述里换到另一侧的发饰改回与正面相同的一侧。
+- id: comp_same_object_identifiable
+  scope: 可见
+  name: 同类物件须能一眼分开
+  source: skills/scene-tone-calibration/SKILL.md:77「同类物件必须能一眼分开（补丁／旧痕／编号对不上就是不同的机器）。」
+  ask: '同一类物件在两处出现时，是否用可辨识的差异（补丁、旧痕、编号）让观众一眼分清是不是同一件？
+
+    '
+  fail_hint: 给不同机器加上可区分标记（补丁、旧痕、编号），避免两台被写成同一台导致回收镜头失效。
+- id: comp_scene_self_consistent
+  scope: 可见
+  name: 同场景描述不自相矛盾
+  source: skills/scene-tone-calibration/SKILL.md:79「外面下着雨却有人在楼下玩、屋里灯全暗却在摆弄发光投影」
+  ask: '同一场景的地点、天气、光、已发生之事，是否存在互相矛盾的描述（如外面下雨却有人在楼下玩、灯全暗却在摆弄发光投影）？
+
+    '
+  fail_hint: 把矛盾的一句改掉——下雨就别写楼下玩耍，灯全暗就别写发光投影。
 output_format: '逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；
 
   **不要引用证据原文**，不通过只写「缺失：≤15 字」；引不出原文写「无证据」并按不通过处理。
