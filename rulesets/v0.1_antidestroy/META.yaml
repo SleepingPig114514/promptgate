@@ -3,6 +3,8 @@ label_zh: 不毁片最小判据
 version: 0.1.0
 status: 定稿初版（frozen baseline）
 date: 2026-12-06
+default: false
+purpose: 初版定稿基线（通用）
 counts:
   A: 32
   B: 43

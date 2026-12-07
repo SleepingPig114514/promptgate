@@ -4,12 +4,14 @@ version: 0.2
 base: v0.1_antidestroy
 status: 扩版：并入 h3-realtime-toon-cgi 条款（待实跑校准）
 date: 2026-12-07
-note: 并入 h3-realtime-toon-cgi 34 条（AI 复核通过，待实跑校准）
+default: true
+purpose: 在 v0.1 基础上并入 h3-realtime-toon-cgi 34 条与 scene-tone-calibration 27 条
+note: 并入 h3-realtime-toon-cgi 34 条（AI 复核通过，待实跑校准）＋ scene-tone-calibration 27 条（AI 复核收 27／不收 1，待实跑校准）
 counts:
-  A: 38
-  B: 60
-  C: 22
-  total: 120
+  A: 49
+  B: 72
+  C: 26
+  total: 147
 scope: |
   只拦会拍废或说不清的东西（几何出画、切点收束、视角归属、命中拍数、关系变化、可指认性…）。
   不判「好不好看」：构图美感、光影风格、招式选择、表演层次不在本集范围。

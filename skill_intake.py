@@ -54,6 +54,7 @@
     python skill_intake.py ai      out/requests/h3-prompt-writing_02_抽取.md --reasoning medium
     python skill_intake.py status                    # ＝ status --all（遍历 skills/）
     python skill_intake.py status skills/h3-prompt-writing
+    python skill_intake.py rulesets                  # 列规则集：集名/条数/默认/includes/purpose
 
 路径一律以脚本所在目录（promptgate 根）为基准，可从任意 cwd 运行。
 """
@@ -78,6 +79,18 @@ import yaml
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(ROOT, "out", "requests")
 TPL_DIR = os.path.join(ROOT, "prompts", "intake")
+
+# 规则集读取的唯一实现（ruleset_loader.py）。skill_intake 既当脚本跑、也被别处
+# 用 importlib 从外目录加载，所以先确保本目录在 sys.path 上。
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+from ruleset_loader import (  # noqa: E402 —— 必须在 ROOT 定义之后
+    RulesetError,
+    RulesetNotFound,
+    default_set as ruleset_default_set,
+    list_sets as ruleset_list_sets,
+    load as load_ruleset_items,
+)
 
 # 操作信号词：只提示「这节可能在讲人怎么动手」，不构成结论
 OPS_WORDS = ["提卡", "检索", "安装", "授权", "排障", "提交",
@@ -754,60 +767,19 @@ def cmd_add(a):
 
 # ---------------------------------------------------------------- ruleset
 
-def unquote(raw):
-    s = raw.strip()
-    if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
-        s = s[1:-1]
-        if s and raw.strip()[0] == "'":
-            s = s.replace("''", "'")
-    return s
-
-
 def load_ruleset(rs_dir):
-    """只用标准库读 L*/*.yaml 的 items（id/name/ask/layer）。"""
-    if not os.path.isdir(rs_dir):
-        die_not_found("规则集目录不存在：%s" % rs_dir)
-    files = sorted(glob.glob(os.path.join(rs_dir, "L*", "*.yaml")))
-    if not files:
-        die_not_found("规则集里没有 L*/*.yaml：%s" % rs_dir)
+    """旧签名的薄包装：规则集名/路径/`A+B` → 活判据条目列表（不带 _from）。
 
-    items = []
-    for path in files:
-        lines = read_lines(path)
-        file_layer = ""
-        for ln in lines:
-            if ln.startswith("layer:"):
-                file_layer = ln.split(":", 1)[1].strip()
-                break
-        # 顶格 `retired:` 之后是退役条，不计入活判据：starts 只取该行之前的 `- id:`
-        cut = len(lines)
-        for i, ln in enumerate(lines):
-            if ln.startswith("retired:"):
-                cut = i
-                break
-        starts = [i for i, ln in enumerate(lines[:cut]) if re.match(r"^- id:\s*\S", ln)]
-        for k, i in enumerate(starts):
-            end = starts[k + 1] if k + 1 < len(starts) else len(lines)
-            block = lines[i:end]
-            item = {"id": block[0].split(":", 1)[1].strip(), "layer": file_layer, "file": rel(path)}
-            j = 1
-            while j < len(block):
-                m = re.match(r"^  ([a-z_]+):(.*)$", block[j])
-                if not m:
-                    j += 1
-                    continue
-                key, val = m.group(1), m.group(2)
-                if key in ("name", "ask", "source", "fail_hint", "spec"):
-                    buf = [val]
-                    j += 1
-                    while j < len(block) and not re.match(r"^  [a-z_]+:", block[j]):
-                        buf.append(block[j])
-                        j += 1
-                    item[key] = unquote("\n".join(buf))
-                else:
-                    j += 1
-            items.append(item)
-    return items
+    读法本身在 ruleset_loader.py（唯一实现）；这里只负责把加载器的异常
+    翻成原来的 exit 2 口径，并剥掉叠加用的 `_from`，调用方拿到的 dict 与改前一致。
+    """
+    try:
+        items, _meta = load_ruleset_items(rs_dir)
+    except RulesetNotFound as e:
+        return die_not_found(str(e))
+    except RulesetError as e:
+        return die_bad_arg(str(e))
+    return [{k: v for k, v in it.items() if k != "_from"} for it in items]
 
 
 def layer_key(s):
@@ -3044,6 +3016,70 @@ def ai_write_err(out_path, reason, elapsed=0.0, usage=None, partial=""):
     return p
 
 
+def _parse_exclude_ids(s):
+    """`--exclude` 的逗号分隔 id → 去空列表（中英文逗号都认）。"""
+    if not s:
+        return []
+    return [x.strip() for x in s.replace("，", ",").split(",") if x.strip()]
+
+
+REPLACE_SECTION_HEAD = "## 本轮 replace 名单（若为空则忽略）"
+
+
+def ai_apply_excludes(text, ids):
+    """把需求单「现有判据」清单里 ids 剔除，并在清单后插入「本轮 replace 名单」段。
+
+    只识别 `- 现有判据：N 条` 之后、下一个 `## ` 标题之前的编号条目 `N. `id`｜…`。
+    → (new_text, removed_ids, missing_ids, old_n, new_n)。找不到清单块时原样返回并全标 missing。
+    """
+    ids = [x for x in ids if x]
+    if not ids:
+        return text, [], [], None, None
+    lines = text.split("\n")
+    count_re = re.compile(r"^(-\s*现有判据：)(\d+)(\s*条)")
+    start = None
+    m_start = None
+    for i, ln in enumerate(lines):
+        m = count_re.match(ln)
+        if m:
+            start = i
+            m_start = m
+            break
+    if start is None or m_start is None:
+        return text, [], list(ids), None, None
+    old_n = int(m_start.group(2))
+    end = len(lines)
+    for j in range(start + 1, len(lines)):
+        if lines[j].startswith("## "):
+            end = j
+            break
+    entry_re = re.compile(r"^(\s*)(\d+)\.\s+(.*)$")
+    kept, removed, num = [], [], 0
+    for ln in lines[start + 1:end]:
+        m = entry_re.match(ln)
+        if m:
+            idm = re.match(r"`([^`]+)`", m.group(3))
+            if idm:
+                ident = idm.group(1)
+                if ident in ids:
+                    removed.append(ident)
+                    continue
+                num += 1
+                ln = "%s%d. %s" % (m.group(1), num, m.group(3))
+        kept.append(ln)
+    missing = [x for x in ids if x not in removed]
+    m = m_start
+    new_count_line = "%s%d%s" % (m.group(1), num, m.group(3))
+    section = [REPLACE_SECTION_HEAD, "",
+               "下列旧判据本轮将被拆解退役，**不参与同判法比对**，也不得作为“不收”的理由：", ""]
+    section += ["- %s" % x for x in ids]
+    section += ["",
+                "此时同判法列填 `—（名单内旧条不参与比对）`。覆盖核验由 replace 子命令完成（逐项核接手），不在本复核里判。",
+                ""]
+    new_lines = lines[:start] + [new_count_line] + kept + section + lines[end:]
+    return "\n".join(new_lines), removed, missing, old_n, num
+
+
 def cmd_ai(a):
     req = a.request
     if not os.path.isfile(req):
@@ -3060,6 +3096,23 @@ def cmd_ai(a):
         print("  判定依据：需求单必须自带作答格式声明，否则模型只能自由发挥，结果没法交 apply。")
         print("  改法：用 survey / extract 生成的成品需求单（prompts/intake/t01–t03）再来跑。")
         return 2
+
+    ex_ids = _parse_exclude_ids(getattr(a, "exclude", None))
+    if ex_ids:
+        text, ex_removed, ex_missing, ex_old_n, ex_new_n = ai_apply_excludes(text, ex_ids)
+        ex_path = os.path.splitext(os.path.abspath(req))[0] + "_exclude.md"
+        print("本轮 replace 名单：排除 %s（现有判据 %s→%s 条）"
+              % ("、".join(ex_removed) or "无", ex_old_n if ex_old_n is not None else "?",
+                 ex_new_n if ex_new_n is not None else "?"))
+        if ex_missing:
+            print("  【警告】清单里找不到这些 id（未剔除）：%s" % "、".join(ex_missing))
+        if a.dry_run:
+            print("去名单需求单（干跑不写）：%s" % rel(ex_path))
+        else:
+            write_text(ex_path, text)
+            print("去名单需求单：%s" % rel(ex_path))
+        if not ex_removed:
+            print("  【警告】没有一个 id 被剔除，送出的仍是原清单。")
 
     max_chars = a.max_chars if a.max_chars else AI_MAX_CHARS
     if max_chars < 1:
@@ -3685,6 +3738,58 @@ def cmd_status(a):
     return status_all()
 
 
+# ---------------------------------------------------------------- rulesets
+
+def _disp_width(s):
+    """中文按 2 列算的显示宽度（只用于表格对齐）。"""
+    import unicodedata
+    w = 0
+    for ch in s:
+        w += 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+    return w
+
+
+def _pad(s, width):
+    return s + " " * max(0, width - _disp_width(s))
+
+
+def cmd_rulesets(a):
+    """列出可用规则集：集名 / 条数 / 是否默认 / includes / purpose。
+
+    默认集来自各集 META.yaml 的 `default: true`（数据驱动，不写死）。多于一个 → exit 2。
+    """
+    rows = ruleset_list_sets()
+    if not rows:
+        out("没有可用的规则集（rulesets/ 下没有 META.yaml 或 L*/ 下的 yaml）")
+        return 0
+
+    heads = ["集名", "条数", "默认", "includes", "purpose"]
+    body = []
+    for r in rows:
+        body.append([r["name"], str(r["total"]), "是" if r["default"] else "否",
+                     "＋".join(r["includes"]) or "—", r["purpose"] or "—"])
+    widths = [max([_disp_width(h)] + [_disp_width(row[i]) for row in body])
+              for i, h in enumerate(heads)]
+    out("  ".join(_pad(h, widths[i]) for i, h in enumerate(heads)))
+    out("  ".join("-" * w for w in widths))
+    for row in body:
+        out("  ".join(_pad(c, widths[i]) for i, c in enumerate(row)))
+
+    ndef = [r["name"] for r in rows if r["default"]]
+    out("")
+    if len(ndef) > 1:
+        out("【参数错】多个规则集都标了 default: true：%s；只能留一个（其余改 false）"
+            % "、".join(ndef))
+        return 2
+    try:
+        out("默认集：%s（runs 不点名 --ruleset 时用它）" % os.path.basename(ruleset_default_set()))
+    except RulesetError as e:
+        out("【参数错】%s" % e)
+        return 2
+    out("叠加：--ruleset <通用集>+<风格集>（也可在 META.yaml 写 includes: [..] 继承）")
+    return 0
+
+
 # ---------------------------------------------------------------- main
 
 def main():
@@ -3798,6 +3903,9 @@ def main():
     p.add_argument("request", help="需求单 md（survey/extract 出的成品单）")
     p.add_argument("--out", default=None,
                    help="结果文件路径；缺省＝需求单同目录 `<名>_结果.md`")
+    p.add_argument("--exclude", default=None, metavar="IDS",
+                   help="本轮 replace 名单：逗号分隔的旧条 id；生成需求单时从「现有判据」"
+                        "清单剔除它们，并插入「本轮 replace 名单」段（不参与同判法比对）")
     p.add_argument("--reasoning", choices=AI_REASONINGS, default=None,
                    help="思考档（缺省 %s；low 仅作应急）" % AI_DEFAULT_REASONING)
     p.add_argument("--max-chars", dest="max_chars", type=int, default=None,
@@ -3824,6 +3932,16 @@ def main():
     p.add_argument("--all", dest="all_skills", action="store_true",
                    help="逐个列出 skills/ 下全部技能（无参数时的缺省行为）")
     p.set_defaults(fn=cmd_status)
+
+    p = sub.add_parser(
+        "rulesets",
+        help="列出规则集：集名/条数/是否默认/includes/purpose（默认集读 META 的 default: true）",
+        description="rulesets —— 纯读 rulesets/*/META.yaml 与 L*/ 下的 yaml，不跑 AI、不写盘。\n"
+                    "条数是真实加载到的活判据条数（已跳过 retired: 块）。\n"
+                    "多个集同时写 default: true → exit 2（默认集必须唯一）。",
+        epilog="例：python skill_intake.py rulesets",
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.set_defaults(fn=cmd_rulesets)
 
     a = ap.parse_args()
     return a.fn(a)
