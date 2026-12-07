@@ -5,7 +5,7 @@ applies_if: always
 items:
 - id: sp_model_consistent
   name: 空间摆位是否自洽
-  source: ksr-director-plus/references/ksr_principles.md:100「原则 25 俯视空间演算：生成前必做，不可跳过」 ＋ cinema-director/references/29_调度图圣经_文字版站位灯位机位图.md §一 要素 1–2（场景框／人物与走位线）
+  source: skills/ksr-director-plus/references/ksr_principles.md:100「原则 25 俯视空间演算：生成前必做，不可跳过」 ＋ skills/cinema-director/references/29_调度图圣经_文字版站位灯位机位图.md §一 要素 1–2（场景框／人物与走位线）
   ask: '从 subject_definitions 与正文提取空间信息，判断：
 
     ① 场上到底有几个人/物？各自在哪（桌子哪一边、谁在谁的左手边）？
@@ -29,7 +29,7 @@ items:
   spec: 空间
 - id: sp_scheduling
   name: 俯视空间演算与调度图
-  source: cinema-director/references/29_调度图圣经_文字版站位灯位机位图.md:9「§一 一张调度图的六要素(缺一即打回)」 （场景框／人物与走位线／机位／灯位／轴线／图例+标尺+方位，原文第 13–18 行逐项列出） ＋ ksr-director-plus/references/ksr_principles.md:100「原则 25」三步：三维搭景→投影二维→机位物理反推
+  source: skills/cinema-director/references/29_调度图圣经_文字版站位灯位机位图.md:9「§一 一张调度图的六要素(缺一即打回)」 （场景框／人物与走位线／机位／灯位／轴线／图例+标尺+方位，原文第 13–18 行逐项列出） ＋ skills/ksr-director-plus/references/ksr_principles.md:100「原则 25」三步：三维搭景→投影二维→机位物理反推
   ask: '把这一镜当成俯视图来看，判断六要素齐不齐：
 
     ① 场景框：这个空间有没有边界（桌子多长、房间多大）？
@@ -70,7 +70,7 @@ items:
   spec: 空间
 - id: sp_read_shot
   name: 机位能拍到谁（按焦段与距离算）
-  source: tools/framing_calc.py（本工具：视场角→可见宽度→能装几个主体） ＋ ksr-director-plus/references/ksr_principles.md:100「原则 25」第三步机位物理反推 ＋ ksr-director-plus/SKILL.md:26「先画俯视空间图，再投影机位取景范围，反推每个机位物理上可拍」
+  source: tools/framing_calc.py（本工具：视场角→可见宽度→能装几个主体） ＋ skills/ksr-director-plus/references/ksr_principles.md:100「原则 25」第三步机位物理反推 ＋ skills/ksr-director-plus/SKILL.md:26「先画俯视空间图，再投影机位取景范围，反推每个机位物理上可拍」
   ask: '读上游上下文「【脚本已算好的机位数字】」段里本镜的画框高度区间与覆盖米数（geo_check/calc_fov 实算），用它判：稿子里写到的**关键动作与关键物**（手、筷子、碗沿、道具、接触点、脚）的高度是否落在该区间内。
 
     **不判主体是否完整、不判构图居中、不判头顶切不切框——裁切与主体出画是允许的，错的只有机位与角度。**

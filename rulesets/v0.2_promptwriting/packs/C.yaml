@@ -9,7 +9,7 @@ items:
 - id: cam_motion
   scope: 写法
   name: 运镜写没写清
-  source: h3-prompt-guide/SKILL.md:160「§3.5 摄影机运动：类型 + 幅度 + 速度」
+  source: skills/h3-prompt-guide/SKILL.md:160「§3.5 摄影机运动：类型 + 幅度 + 速度」
   ask: '本镜的运镜是怎么写的？判断：
 
     ① 有没有写清运镜方式（推／拉／摇／移／跟／升降／环绕）与方向？
@@ -32,7 +32,7 @@ items:
 - id: tail_motion
   scope: 写法
   name: 结尾仍在进行
-  source: h3-prompt-guide/SKILL.md:147「§3.3 结尾避雷」
+  source: skills/h3-prompt-guide/SKILL.md:147「§3.3 结尾避雷」
   ask: '看正文最后两三句：这一段结束时，画面里还有没有动作在进行？
 
     判断标准：最后一句是「人在动／东西在动／镜头在动」，还是「静止＋气氛描写收尾」？
@@ -47,7 +47,7 @@ items:
 - id: tail_density
   scope: 写法
   name: 段尾动作密度
-  source: h3-prompt-guide/SKILL.md:153「§3.4 动作密度与分段时长」 ——「段尾低于三成动作句判不通过」这一阈值为【工具·推论】，原文只给了动作密度的概念与分段关系，未给百分比阈值
+  source: skills/h3-prompt-guide/SKILL.md:153「§3.4 动作密度与分段时长」 ——「段尾低于三成动作句判不通过」这一阈值为【工具·推论】，原文只给了动作密度的概念与分段关系，未给百分比阈值
   ask: '取正文最后三成的句子，逐句判断：这句在写「动作」还是在写「状态/描写」？
 
     - 动作＝主体做了某件会改变画面的事（leans back / lowers the head / sets the fork down）
@@ -66,7 +66,7 @@ items:
 - id: wri_texture_by_light
   scope: 写法
   name: 质感来自光比不来自形容词
-  source: h3-prompt-writing/references/cinematic-shot-doctrine.md:25「四、质感来自光比，不来自形容词」 :27「一个强光源胜过打满光；暗部留纹理与色阶，不压成死黑」 :30「「不完美」才是质感：毛孔、布料褶皱、墙面剥落、金属氧化」
+  source: skills/h3-prompt-writing/references/cinematic-shot-doctrine.md:25「四、质感来自光比，不来自形容词」 :27「一个强光源胜过打满光；暗部留纹理与色阶，不压成死黑」 :30「「不完美」才是质感：毛孔、布料褶皱、墙面剥落、金属氧化」
   ask: '检查质感是怎么写的：
 
     ① 有没有靠形容词堆质感（cinematic / filmic / high quality / detailed / 8K / masterpiece）→ 判不通过
@@ -86,7 +86,7 @@ items:
   scope: 画风
   applies_if: always
   name: 画风兜底
-  source: ksrsdv7/SKILL.md:55「① 一句话风格锁定：时代·场景·处境」／:56「② 色调：主色调——具体光色物理（光区/反光/交界线）」／:58「④ 电影质感锁定」／:59「⑤ 物理照明锁定：Practical Light only——光源清单（主光/底光/线光·无额外补光）」／:210「每个可见角色写明主光源方向+照射部位+色温混合+反射光+阴影来源」
+  source: skills/ksrsdv7/SKILL.md:55「① 一句话风格锁定：时代·场景·处境」／:56「② 色调：主色调——具体光色物理（光区/反光/交界线）」／:58「④ 电影质感锁定」／:59「⑤ 物理照明锁定：Practical Light only——光源清单（主光/底光/线光·无额外补光）」／:210「每个可见角色写明主光源方向+照射部位+色温混合+反射光+阴影来源」
   ask: '检查画风是否写清四项（任何画风都要有）：
 
     ① 画风定位：点名一类——写实 / 半写实 CG / 三渲二（cel-shaded 或 toon）/ 2D 动画 / 实拍。只说「cinematic」「CG」不算点名。
@@ -108,7 +108,7 @@ items:
   scope: 速度五件套
   name: 速度五件套
   source: 实测经验（无技能原文对应）——2026-12-04《剑落纸牌》v6/v7 两次复现： ① 写「竖直向下飞」模型必演成头朝下俯冲 → 查出「身体姿态」这一维缺失； ② 写 white light streaks 被演成从身体射出的光柱 → 查出「速度线必须写成 flat matte strokes, unlit and dull」； ③ 飞行木讷＝缺受力描述 → 要写四样可见物：风衣下摆往上翻、头发与衣边朝画框上方飘、一腿屈一腿伸、双臂锁直肩背拱起。
-    技能 h3-prompt-writing/SKILL.md:37 提到「速度五件套（check_prompt_universal.py）」，但该脚本在磁盘上已不存在，无法给出原文行号。 → 本条为【实测·推论】，五要素的拆分方式（速度/方向/轨迹/姿态/落地）是事后归纳，非原文枚举。
+    技能 skills/h3-prompt-writing/SKILL.md:37 提到「速度五件套（check_prompt_universal.py）」，但该脚本在磁盘上已不存在，无法给出原文行号。 → 本条为【实测·推论】，五要素的拆分方式（速度/方向/轨迹/姿态/落地）是事后归纳，非原文枚举。
   ask: "本段有高速动作吗？没有判「不适用」。\n有就检查五要素是否写清：\n① 速度（多快，给数字或可比较的说法）\n② 方向（朝哪）\n③ 轨迹（从哪到哪）\n④ 身体姿态（受力之后什么样子：风衣下摆向上翻、头发朝画框上方飘、一腿屈一腿伸、\n   双臂锁直肩背拱起）\n⑤ 落地结果（停在哪、地面或物体怎么了）\n另查两项已知坑：\n· 速度线有没有被写成会发光的东西（white light\
     \ streaks 会演变成从身体射出的光柱）\n· 飞行姿态有没有被写成头朝下俯冲（写\"竖直向下飞\"会演成头朝下）\n"
   fail_hint: 高速动作只写「快」——模型会演成慢动作或发愣
@@ -163,7 +163,7 @@ items:
 - id: style_two_way_ban
   scope: 写作类
   name: 三渲二方向不许写反
-  source: h3-realtime-toon-cgi/references/rendering.md:3「在英文全局段开头写明这是实机实时三维渲染（real-time 3D toon-shaded game render）」／:7「本风格是三维角色模型加卡通着色的实时渲染，不是手绘赛璐璐或二维插画」
+  source: skills/h3-realtime-toon-cgi/references/rendering.md:3「在英文全局段开头写明这是实机实时三维渲染（real-time 3D toon-shaded game render）」／:7「本风格是三维角色模型加卡通着色的实时渲染，不是手绘赛璐璐或二维插画」
   ask: '检查这一稿对渲染方向的定义：是否写明 real-time 3D toon-shaded（实时三维卡通着色）？
 
     出现 3D-to-2D、把三维拍扁成二维、2D 化 三类说法任一 → 判不通过。
@@ -211,7 +211,7 @@ items:
   _layer: L6
 - id: seg_cut_offset
   name: 段边界与镜切点错开（动作顺接）
-  source: h3-prompt-writing/SKILL.md:657「段边界不落在镜头切点上」 ＋ cinema-director/references/25_剪辑衔接与首尾帧圣经.md §3.1「剪切点选在动作中段，不选起点或终点——剪切藏在运动里才隐形」／§3.4「同主体相邻镜机位差≥30°或景别跨一级」
+  source: skills/h3-prompt-writing/SKILL.md:657「段边界不落在镜头切点上」 ＋ skills/cinema-director/references/25_剪辑衔接与首尾帧圣经.md §3.1「剪切点选在动作中段，不选起点或终点——剪切藏在运动里才隐形」／§3.4「同主体相邻镜机位差≥30°或景别跨一级」
   ask: "把整条稿拼起来看（段间用【段 N】标记）。\n先按前提判：输入若已按段切好，这里不判「切分方案是否合理」，只判切点处的动作是否接得上。\n① 段与段之间的边界，是不是正好压在一个 [Shot] 切换点（镜切点）上？\n② 段内 [Shot] 的切换点，与段边界（段首、段尾）是否重合？\n③ 跨切点的两镜，是不是同一个动作相位——手在哪、脸朝哪、物在哪，三者对得上？\n   （对不上＝动作断裂，不是动作顺接）\n\
     ④ 同主体相邻镜，机位差≥30° 或 景别跨一级，二者是否至少占一个？\n任何一处重合或动作相位对不上，判不通过，写清是哪个边界、撞了什么或哪一项对不上。\n只有一段且无段内切点时，判不适用。\n"
   fail_hint: 段边界压在镜切点上，或跨切点动作相位断裂——接缝会断、动作被切碎
@@ -220,7 +220,7 @@ items:
   _layer: L8
 - id: seg_assets
   name: 段资产＝本段实际用到的（不多不少、对应正确）
-  source: h3-prompt-guide/SKILL.md:58「每段全新工作流」／:303「编号局部化：本段只对实际使用的素材重新编号」 ＋ h3-prompt-writing/references/多段-plan-json.md:104（校验口径：镜号/帧数/资产引用）
+  source: skills/h3-prompt-guide/SKILL.md:58「每段全新工作流」／:303「编号局部化：本段只对实际使用的素材重新编号」 ＋ skills/h3-prompt-writing/references/多段-plan-json.md:104（校验口径：镜号/帧数/资产引用）
   ask: '逐个 <Subject N> 两向核对：
 
     ① 声明里有、正文没用到 → 多声明（模型会硬塞这个人/物进画面）。
@@ -246,7 +246,7 @@ items:
   _layer: L8
 - id: seg_style
   name: 风格块每段齐全（自足）
-  source: h3-prompt-writing/SKILL.md:20「风格块（画风/环境/光源方向与色温）每段都写，机械复制」
+  source: skills/h3-prompt-writing/SKILL.md:20「风格块（画风/环境/光源方向与色温）每段都写，机械复制」
   ask: '看每一段 [Shot 1] 之前的部分，三样是否各自写出来：
 
     ① 画风定位（三渲二 / cel-shaded / 半写实 CG / 写实 / live-action 之类）
@@ -268,7 +268,7 @@ items:
   _layer: L8
 - id: seg_boundary_carry
   name: 段首承接写清（四件套＋动作顺接）
-  source: h3-prompt-writing/SKILL.md:22-30「段边界承接四件套」 ＋ cinema-director/references/25_剪辑衔接与首尾帧圣经.md §3.7「承接前镜尾帧：…(continuing from previous last frame)」／§3.7 出入画铁律「右出左入、左出右入」
+  source: skills/h3-prompt-writing/SKILL.md:22-30「段边界承接四件套」 ＋ skills/cinema-director/references/25_剪辑衔接与首尾帧圣经.md §3.7「承接前镜尾帧：…(continuing from previous last frame)」／§3.7 出入画铁律「右出左入、左出右入」
   ask: '除第一段外，每段 [Shot 1] 开头是否写全四样（少一样接不上）：
 
     ① 承接句（承接上一段末尾 / 从继承的末帧原样开始 / Continuing from the previous segment）

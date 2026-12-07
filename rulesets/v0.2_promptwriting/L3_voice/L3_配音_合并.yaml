@@ -6,7 +6,7 @@ items:
 - id: voice_timbre_7
   scope: 配音组
   name: 音色 7 项
-  source: h3-prompt-guide/SKILL.md:191「§3.7 对白、演唱、画外音、跨切、屏显文字」 「说话人首次出现时给出可稳定识别的音色信息（年龄、性别、是否在画内、音高、音色、语速、口音），写在 <d> 外；<d> 内只放语言标签与原始台词」 ＋ h3-prompt-guide/SKILL.md:196「同一角色跨段必须共用同一个 <Audio N>，否则同一人在两段里是两把嗓子」
+  source: skills/h3-prompt-guide/SKILL.md:191「§3.7 对白、演唱、画外音、跨切、屏显文字」 「说话人首次出现时给出可稳定识别的音色信息（年龄、性别、是否在画内、音高、音色、语速、口音），写在 <d> 外；<d> 内只放语言标签与原始台词」 ＋ skills/h3-prompt-guide/SKILL.md:196「同一角色跨段必须共用同一个 <Audio N>，否则同一人在两段里是两把嗓子」
   ask: "检查台词的音色描述是否覆盖七项：① 年龄 ② 性别 ③ 是否画内 ④ 音高\r\n⑤ 音色质感 ⑥ 语速 ⑦ 口音。逐项判「有／无」并引原句，缺项列出缺哪几项。\r\n并判断：这套音色是否贴合人物身份（孩子不会用中年低音）。\r\n本条特有：若已挂参考音频 `<Audio N>`，音色以音频为准，文字只补语气与「是否画内」，不要自造与音频冲突的年龄／音高细节；同时确认 `<Audio\
     \ N>` 已绑到具体说话人。"
   fail_hint: 缺：年龄／性别／画内外／音高／音色／语速／口音
@@ -18,7 +18,7 @@ items:
 - id: voice_dialogue_fit
   scope: 配音组
   name: 台词贴不贴人物
-  source: screenplay-dialogue-derivation/SKILL.md:50「一、三步推导（每一句之前走完）」 ＋ screenplay-dialogue-derivation/SKILL.md:30「每幕有一个情感基调，台词方向必须与它一致——写之前去读那一格，不要凭印象定调」 ＋ screenplay-dialogue-derivation/SKILL.md:19「只走前者：写出一版「对但闷」的台词（动机全对，听着像说明书）」
+  source: skills/screenplay-dialogue-derivation/SKILL.md:50「一、三步推导（每一句之前走完）」 ＋ skills/screenplay-dialogue-derivation/SKILL.md:30「每幕有一个情感基调，台词方向必须与它一致——写之前去读那一格，不要凭印象定调」 ＋ skills/screenplay-dialogue-derivation/SKILL.md:19「只走前者：写出一版「对但闷」的台词（动机全对，听着像说明书）」
   ask: '逐个说话人判断：这段台词是否像这个人会说的话？
 
     ① 用词与身份相符 ② 话里有没有潜台词 ③ 有没有该说而没说的
@@ -32,7 +32,7 @@ items:
 - id: voice_sentence_end
   scope: 配音组
   name: 句尾走向
-  source: ksr-director-plus/references/acting_craft.md:71「声音档案：音高/质感/语速/习惯（「句尾总往下掉，像懒得说完」）」
+  source: skills/ksr-director-plus/references/acting_craft.md:71「声音档案：音高/质感/语速/习惯（「句尾总往下掉，像懒得说完」）」
   ask: '每一句台词都必须交代句尾往哪走：
 
     往下掉（falls at the end）＝陈述、认命、压住情绪
@@ -55,7 +55,7 @@ items:
 - id: voice_breath
   scope: 配音组
   name: 气口
-  source: ksrsdv7/SKILL.md:268「每句话结束留 0.3 秒气口」 ＋ ksrsdv7/references/camera_language.md:191「对话 clip：环境音+动作音+台词，每句结束留 0.3s 气口」
+  source: skills/ksrsdv7/SKILL.md:268「每句话结束留 0.3 秒气口」 ＋ skills/ksrsdv7/references/camera_language.md:191「对话 clip：环境音+动作音+台词，每句结束留 0.3s 气口」
   ask: '台词之间有没有留气口？检查是否写了：说话前吸一口气／说完后停一拍／两句之间留空。
 
     完全没有气口描述，判不通过。注意：写了 talks without a break 这类「不停顿」是反向的，也判不通过。
@@ -70,7 +70,7 @@ items:
 - id: voice_three_beats
   scope: 配音组
   name: 对白三拍
-  source: ksrsdv7/SKILL.md:254「对白三拍+AU分工律（带台词镜必过）」
+  source: skills/ksrsdv7/SKILL.md:254「对白三拍+AU分工律（带台词镜必过）」
   ask: '每句关键台词是否有「拍」：
 
     开口前（pre-line：吸气／吞咽／抬眼）
@@ -88,7 +88,7 @@ items:
 - id: voice_jcut
   scope: 配音组
   name: 跨切声音延续（J-Cut）
-  source: ksrsdv7/SKILL.md:266「J-Cut：声音可从上一场景延续到画面切换后；切点设在开口瞬间（词音跨点）」 ＋ ksrsdv7/references/camera_language.md:192「J-Cut：声音从上一场景延续到画面切换后；切点设在开口瞬间，词音跨点」 ＋ ksr-director-plus/references/ksr_principles.md:74「拆条点选自然节拍（掌声/台词收口），J-Cut
+  source: skills/ksrsdv7/SKILL.md:266「J-Cut：声音可从上一场景延续到画面切换后；切点设在开口瞬间（词音跨点）」 ＋ skills/ksrsdv7/references/camera_language.md:192「J-Cut：声音从上一场景延续到画面切换后；切点设在开口瞬间，词音跨点」 ＋ skills/ksr-director-plus/references/ksr_principles.md:74「拆条点选自然节拍（掌声/台词收口），J-Cut
     缝合」
   ask: '画面切了，声音有没有跨切延续？检查：
 
@@ -107,7 +107,7 @@ items:
 - id: voice_quiet_threat
   scope: 配音组
   name: 最轻的声音说最狠的话
-  source: ksr-director-plus/references/acting_craft.md:59「声音档：最吓人的话最轻声说（喊叫是弱者的货币）；停顿是事件不是洞（里面得有事：评估/决定/拒答）；真实语音有杂质（打断/半词/重复/没说完——完美句子杀死街头真实）」 ＋ ksr-director-plus/SKILL.md:46「Status（高status动作清单·最有戏的是status断裂·最吓人的话最轻声说）」
+  source: skills/ksr-director-plus/references/acting_craft.md:59「声音档：最吓人的话最轻声说（喊叫是弱者的货币）；停顿是事件不是洞（里面得有事：评估/决定/拒答）；真实语音有杂质（打断/半词/重复/没说完——完美句子杀死街头真实）」 ＋ skills/ksr-director-plus/SKILL.md:46「Status（高status动作清单·最有戏的是status断裂·最吓人的话最轻声说）」
   ask: '检查台词音量与内容的匹配：
 
     ① 最有杀伤力的话，是不是用最轻的声音说的？（喊叫是弱者的货币）
@@ -125,7 +125,7 @@ items:
 - id: voice_silent_mouth
   scope: 静默者
   name: 无台词者写正嘴状态
-  source: ksrsdv7/SKILL.md:243「3. 没台词的人写正嘴状态：「嘴唇静止」「颌闭合在听」——没标记的嘴=模型可能让它说话」 ＋ ksrsdv7/SKILL.md:258「抿嘴禁律（实测）：亚洲角色禁AU24/23及「抿嘴/双唇压成一线/嘴唇抿了一下」类唇挤压描写——模型过度执行成欧美式唇周皱纹」 ＋ ksr-director-plus/references/acting_craft.md:63「抿嘴——任何角色、任何镜、任何层面都不用这个动作。说话前的预备拍用：停拍本身/吸气/视线转移/下巴微动作替代」
+  source: skills/ksrsdv7/SKILL.md:243「3. 没台词的人写正嘴状态：「嘴唇静止」「颌闭合在听」——没标记的嘴=模型可能让它说话」 ＋ skills/ksrsdv7/SKILL.md:258「抿嘴禁律（实测）：亚洲角色禁AU24/23及「抿嘴/双唇压成一线/嘴唇抿了一下」类唇挤压描写——模型过度执行成欧美式唇周皱纹」 ＋ skills/ksr-director-plus/references/acting_craft.md:63「抿嘴——任何角色、任何镜、任何层面都不用这个动作。说话前的预备拍用：停拍本身/吸气/视线转移/下巴微动作替代」
   ask: '画内有几个会说话的人？其中谁在这段没有台词？
 
     没有台词但在画内的人，必须写了**看得见的嘴部状态**（lips stay closed / mouth closed / jaw still / 嘴唇静止 / 颌闭合在听）。
@@ -146,7 +146,7 @@ items:
 - id: voice_offscreen_lips
   scope: 画外音
   name: 画外音时画内那张嘴必须保持闭合
-  source: h3-prompt-guide/SKILL.md:200「旁白式画外音 → says in an off-screen voiceover，并在该 <d> 块之后必须说明画面里对应的那个人嘴唇保持闭合（The lips of <Subject 1> stay closed through the whole line.）」＋ ksrsdv7/SKILL.md:243「没台词的人写正嘴状态：嘴唇静止／颌闭合在听」
+  source: skills/h3-prompt-guide/SKILL.md:200「旁白式画外音 → says in an off-screen voiceover，并在该 <d> 块之后必须说明画面里对应的那个人嘴唇保持闭合（The lips of <Subject 1> stay closed through the whole line.）」＋ skills/ksrsdv7/SKILL.md:243「没台词的人写正嘴状态：嘴唇静止／颌闭合在听」
   ask: "本段有没有画外音——说话人在画外或不在这一镜，用 <d> 标了台词？\n① 有：该 <d> 之后，有没有对**画内那个露面的人**写一句看得见的闭嘴事实\n   （the lips of <Subject N> stay closed through the whole line / 嘴唇闭合 / 下颌不动）？\n② 只写了 does not speak / 不说话 / silent\
     \ 这类**否定句** → 判不通过（模型不照做否定句）。\n③ 画内有两张及以上脸，却没写清谁在说、谁的嘴闭着 → 判不通过。\n④ 全段没有画外音 → 判「不适用」。\n\n推荐写法只用状态，不用挤压动词：the lips stay closed / the mouth closed / the jaw still。禁止写成 presses the lips / seals the lips（撞禁抿嘴）。"
   fail_hint: 画外的话被画内那张脸说了——没写闭嘴事实，模型会把声音绑给看得见的脸
@@ -160,7 +160,7 @@ items:
   scope: 配音组
   owner: L3
   spec: 配音
-  source: h3-prompt-guide:203,258（<Audio N> 绑说话人）＋ comfy_extras/nodes_minimax_h3.py:361-366（参考音频整段编码进 audio_latent，无「只取音色」开关）
+  source: skills/h3-prompt-guide:203,258（<Audio N> 绑说话人）＋ comfy_extras/nodes_minimax_h3.py:361-366（参考音频整段编码进 audio_latent，无「只取音色」开关）
   ask: '本段的台词属于谁？
 
     ① 稿里有没有把音色参考绑到这个说话人——写法如 `<Audio 1> is the voice-timbre reference for <Subject 2> (S2).`？
@@ -179,7 +179,7 @@ items:
   scope: 画外音
   owner: L3
   spec: 配音
-  source: h3-prompt-guide:199-202 §3.7「画外说话有两种，标签不同，不要一律写 voiceover」
+  source: skills/h3-prompt-guide:199-202 §3.7「画外说话有两种，标签不同，不要一律写 voiceover」
   ask: '本段有画外台词时，判它属于哪一种，写法对不对：
 
     ① **旁白式画外音**（说话人不在这一镜的时空，声音盖在别的画面上）→ 必须写 `says in an off-screen voiceover`，并说明画面里那人嘴唇保持闭合；
@@ -194,7 +194,7 @@ items:
   scope: 配音组
   owner: L3
   spec: 配音
-  source: h3-prompt-guide:198 §3.7「全程不发声的对象不给 ID」
+  source: skills/h3-prompt-guide:198 §3.7「全程不发声的对象不给 ID」
   ask: '本段所有带 `(Sx)` 的对象，是否真的在这个镜头里发声？
 
     全程不发声的对象给了 `(Sx)` → 判不通过（等于告诉模型这人要说话）。
@@ -205,7 +205,7 @@ items:
   scope: 跨切
   owner: L3
   spec: 配音
-  source: h3-prompt-guide:206 §3.7「台词跨切：切口两侧都用 <scenetrans>，并写明音频续接」
+  source: skills/h3-prompt-guide:206 §3.7「台词跨切：切口两侧都用 <scenetrans>，并写明音频续接」
   ask: '台词是否跨过镜头切口？
 
     跨切时：切口两侧都要有 `<scenetrans>` 标记，并写明音频续接（`continues seamlessly across the cut` / `carries over from the previous shot`）。
@@ -216,7 +216,7 @@ items:
   scope: 配音表演
   owner: L3
   spec: 配音
-  source: h3-prompt-writing/references/对话戏与台词分配.md:74-84「八、配音表演」
+  source: skills/h3-prompt-writing/references/对话戏与台词分配.md:74-84「八、配音表演」
   ask: '有台词的段，音色句只交代了「这把嗓子什么调」，不算语气。必须四件事各写一句，缺哪件就缺哪种表现：
 
     ① **句尾走向**（每句末尾往哪走，如 `each sentence falls flat at the end`）；
@@ -233,7 +233,7 @@ items:
   scope: 时间预算
   owner: L3
   spec: 配音
-  source: h3-prompt-writing/references/对话戏与台词分配.md:5-14「一、台词是时间预算里最贵的一项」
+  source: skills/h3-prompt-writing/references/对话戏与台词分配.md:5-14「一、台词是时间预算里最贵的一项」
   ask: '数一下本段台词总字数，按中文每秒 4–5 字（英文每秒 2.5–3 词）折成秒数，再加上台词期间必须同帧发生的可见动作占用的时间，是否超过段长？
 
     超了 → 判不通过，并给出该砍到的字数或该拆段的建议。
@@ -244,7 +244,7 @@ items:
   scope: 配音工程
   owner: L3
   spec: 配音
-  source: h3-prompt-writing/references/对话戏与台词分配.md:57「六、参考音频未到时先留占位」
+  source: skills/h3-prompt-writing/references/对话戏与台词分配.md:57「六、参考音频未到时先留占位」
   ask: '本段需要参考音频而音频还没到位时，稿里有没有留下**明确的占位与绑定位置**（`<Audio N>` 的位置＋它绑哪个 `<Subject N>`），而不是把声音相关的内容整段留空、或干脆不写音色？
 
     要求：音色先用文字写全七项，同时在交付说明里预留 `<Audio N>` 位置与替换点；替换时只动 `subject_definitions` 与说话人那一处，不动台词与动作。
@@ -255,7 +255,7 @@ items:
   scope: 声音分层
   owner: L3
   spec: 配音
-  source: h3-prompt-writing:215「声音写三层，不要写成一轨」
+  source: skills/h3-prompt-writing:215「声音写三层，不要写成一轨」
   ask: '声音是否分三层各自成句：① 环境音（房间底噪、风、雨）② 物理动作音（布料、脚步、器物碰撞）③ 人声（台词、呼吸、非语言人声）？
 
     把三者混成一句泛泛的「环境很安静，有人在说话」→ 判不通过：模型会只保一层。
@@ -266,7 +266,7 @@ items:
   scope: 台词结构
   owner: L3
   spec: 配音
-  source: h3-prompt-writing/references/ownership-and-dialogue.md:23「③ 一句台词只写一个 <d> 块」
+  source: skills/h3-prompt-writing/references/ownership-and-dialogue.md:23「③ 一句台词只写一个 <d> 块」
   ask: '同一句台词有没有被拆成多个 `<d>` 块（中间插入动作描述、或按词切开）？
 
     一句台词只允许一个 `<d>` 块，块内只放语言标签＋台词原文；动作写块外。
