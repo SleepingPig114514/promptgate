@@ -69,3 +69,25 @@ dups / rate / apply / build_packs / selfcheck / lint 均为纯脚本，token 0�
 废品原因：首跑请求件里带进了 t02 尾行「转成 yaml 片段交 apply」，形态闸据此要求 yaml，而 t04 的答案是表格 → 拦截不落盘；删该行后复跑通过。
 
 另注：`dups` / `rate` / `apply` / `build_packs` / `lint` / `selfcheck` 均为纯脚本，token 0。
+
+## short-drama-video-prompts 并入（2026-12-07）
+
+| 步骤 | in | out | total | 废或有效 |
+|---|---:|---:|---:|---|
+| short-drama-video-prompts 节分类 | 7001 | 1694 | 8695 | 有效 |
+| short-drama-video-prompts 抽条款 | 7492 | 40693 | 48185 | 有效 |
+| short-drama-video-prompts t04 复核 首跑（300s 超时，未落盘） | 0 | 0 | 0 | 废 |
+| short-drama-video-prompts t04 复核 复跑（37 条） | 25222 | 54599 | 79821 | 有效 |
+| short-drama-video-prompts t05 标签判定 首跑（形态闸拦，未落盘） | 8559 | 1691 | 10250 | 废 |
+| short-drama-video-prompts t05 标签判定 原样重试（形态闸再次拦，未落盘） | 8559 | 4152 | 12711 | 废 |
+| short-drama-video-prompts t05 标签判定 复跑（37 条） | 8533 | 3222 | 11755 | 有效 |
+| short-drama-video-prompts t03 裁决 批1（120 对） | 28590 | 36628 | 65218 | 有效 |
+| short-drama-video-prompts t03 裁决 批2（65 对） | 19217 | 17522 | 36739 | 有效 |
+
+合计（本段单独相加，不与上表合并）：有效 6 次 in 96055 / out 154358 / total 250413；废 3 次 in 17118 / out 5843 / total 22961；全部 9 次 in 113173 / out 160201 / total 273374。
+
+废品原因：
+- t04 首跑 300 s 超时（请求 44417 字符，含现有 169 条 id/name/ask），未落盘；原样复跑 257.9 s 通过。
+- t05 首跑与原样重试均被形态闸拦：`tagplan` 把 `_02_条款.yaml` 尾行「【下一步】结果需人审；确认后转成 yaml 片段交 apply」原样带进需求单，形态闸据此要求 yaml 答案，而 t05 的答案是表格；删该尾行后复跑通过（同 h3-prompt-guide t04 的已知形态）。
+
+另注：`dups` / `rate` / `apply` / `build_packs` / `lint` / `selfcheck` 均为纯脚本，token 0。

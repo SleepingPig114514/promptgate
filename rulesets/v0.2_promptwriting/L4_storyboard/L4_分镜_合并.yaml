@@ -365,6 +365,71 @@ items:
 
     '
   fail_hint: 把 `<Picture 1>` 的引用从 `[Shot 1]` 移到最后的 `[Shot N]`，并在开头补写合理前态。
+- id: sb_gen_mode
+  scope: 分镜
+  name: 生成方式只写两个精确值
+  source: skills/short-drama-video-prompts/SKILL.md:78「该字段只写这两个精确值，不追加模型名、方言或 full-reference 等说明；模型说明留在正文结构中。」
+  ask: '“生成方式”字段是否只写“图生视频”或“文生视频”两个精确值之一，没有追加模型名、方言或其他说明？
+
+    '
+  fail_hint: 把“生成方式：图生视频（Seedance 2.0）”改成“生成方式：图生视频”，模型信息移到正文结构。
+- id: sb_ref_slot_format
+  scope: 参考
+  name: 参考槽位格式与用途枚举
+  source: skills/short-drama-video-prompts/SKILL.md:71「新槽位必须逐字使用 `REF-<slot>（顺序：<n>）· <项目相对路径>《<中文名称>》（用途：<用途>；控制：<范围>；不得控制：<范围>）》`；`用途`
+    取 `身份|造型状态|地理|构图|尺度|效果|起始帧|结束帧|风格` 之一」
+  ask: '输入参考图的每个槽位是否逐字符合 `REF-<slot>（顺序：<n>）· <项目相对路径>《<中文名称>》（用途：<用途>；控制：<范围>；不得控制：<范围>）` 格式，且用途取规定的九个值之一？
+
+    '
+  fail_hint: 按模板重写该行，用途改成九值之一（身份、造型状态、地理、构图、尺度、效果、起始帧、结束帧、风格），多图只用“；”连接。
+- id: sb_duration_native
+  scope: 分镜
+  name: 时长落在原生区间且不改动
+  source: skills/short-drama-video-prompts/SKILL.md:82「核对本镜时长落在目标模型档案的原生区间内」
+  ask: '本镜时长是否落在目标模型档案的原生区间内，并与分镜标注的时长一致、正文没有暗自改动？
+
+    '
+  fail_hint: 把时长改回原生区间内的值并同步分镜，不能只改正文秒数。
+- id: sb_reference_mode
+  scope: 参考
+  name: 首帧首尾帧多槽与用途一致
+  source: skills/short-drama-video-prompts/SKILL.md:79-80「只有一张 `起始帧` 走首帧，`起始帧` 加 `结束帧` 走首尾帧」
+  ask: '首帧、首尾帧还是多槽参考的选择，是否与槽位用途组合一致：单起始帧走首帧，起始帧加结束帧走首尾帧，含人物、地点或道具图时走多槽参考？
+
+    '
+  fail_hint: 按用途组合改正生成路由，不要在同一请求里混用首尾帧与多槽参考。
+- id: sb_continuation
+  scope: 续接
+  name: 连续时空相邻段默认续接
+  source: skills/short-drama-video-prompts/SKILL.md:104「同一连续时空中相邻正式生成段、且目标档案支持续接时，默认选择“从上一段生成结果续接”」
+  ask: '同一连续时空中相邻的正式生成段，是否默认选择“从上一段生成结果续接”，而不是各自独立文生？
+
+    '
+  fail_hint: 把后一段的生成路由改为续接上一段结果，删除独立文生的起点描述。
+- id: sb_chain_inputs
+  scope: 续接
+  name: 续接绑定实际视频与尾帧
+  source: skills/short-drama-video-prompts/SKILL.md:107-108「**实际视频**和从该视频取得的」
+  ask: '续接段是否同时绑定上一段的实际视频和从该视频取得的实际尾帧两项真实输入？
+
+    '
+  fail_hint: 把“参考上一段描述”改成挂载实际视频加实际尾帧两项，缺一项就补真实产物，不用文字描述替代。
+- id: sb_motion_skeleton
+  scope: 结构
+  name: MOTION 八字段顺序
+  source: skills/short-drama-video-prompts/SKILL.md:52「字段名依次使用「分镜、时长、生成方式、」
+  ask: '每个 MOTION 段是否依次使用“分镜、时长、生成方式、输入参考图、静态视觉锚点、起始帧、状态链、终点”八个字段名，没有改名或另造字段？
+
+    '
+  fail_hint: 按八项顺序改名重排，自造字段的内容并入最接近的既有字段。
+- id: cam_follow
+  scope: 运镜
+  name: 运镜照分镜一行
+  source: skills/short-drama-video-prompts/SKILL.md:88「运镜按分镜的「运镜」一行写」
+  ask: '运镜是否按分镜“运镜”一行写，没有自行添加或替换成与分镜不同的运镜？
+
+    '
+  fail_hint: 把正文运镜改回分镜那一行的机位与运动，删掉自加的推拉摇移。
 output_format: '逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；
 
   **不要引用证据原文**，不通过只写「缺失：≤15 字」；引不出原文写「无证据」并按不通过处理。

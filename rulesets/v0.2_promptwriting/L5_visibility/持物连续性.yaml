@@ -142,6 +142,39 @@ items:
 
     '
   fail_hint: 把矛盾的一句改掉——下雨就别写楼下玩耍，灯全暗就别写发光投影。
+- id: vis_t2v_anchor
+  scope: 可见
+  name: 文生视频静态锚点非空且入正文
+  source: skills/short-drama-video-prompts/SKILL.md:27「视频文档必须写非空「静态视觉锚点」，且把它原样纳入」
+  ask: '文生视频镜头是否写了非空“静态视觉锚点”，并把同一内容原样放进可复制正文？
+
+    '
+  fail_hint: 在文档字段和正文各写一份相同的静态锚点，删掉正文里“见上文”的指代。
+- id: vis_anchor_facts
+  scope: 可见
+  name: 锚点五项事实不写保持
+  source: skills/short-drama-video-prompts/SKILL.md:28「让提示词本身交代人物、造型、地点、构图和光线中本镜必要的事实。不得只写」
+  ask: '静态视觉锚点是否逐项写明人物、造型、地点、构图和光线，而不是只写 preserve、keep 或“保持已有外观”？
+
+    '
+  fail_hint: 把“保持已有外观”替换为五项具体描述：谁、穿什么、在哪、怎么构图、什么光。
+- id: vis_continuity_lock
+  scope: 可见
+  name: 连续性锁锁面入正文
+  source: skills/short-drama-video-prompts/SKILL.md:133「本镜命中的连续性锁，锁面原样出现在可复制正文里；颜色、材质、形制这类跨镜不变事实不靠模型记忆。」
+  ask: '本镜命中的连续性锁锁面是否原样出现在可复制正文中，颜色、材质、形制等跨镜不变事实是否逐项写出而未依赖模型记忆？
+
+    '
+  fail_hint: 把视觉设定里的锁面原文抄进正文对应主体描述，删掉“同上”或“保持前镜”的指代。
+- id: vis_exact_readable
+  scope: 可见
+  name: 画内文字四要素且不被全局禁字覆盖
+  source: skills/short-drama-video-prompts/SKILL.md:92「画内 `exact_readable` 逐字写明字符、语言、承载面和位置，不能用全局 `no-text`
+    覆盖。」
+  ask: '画内可读文字是否逐字给出字符、语言、承载面和位置，而没有用全局 no-text 覆盖？
+
+    '
+  fail_hint: 把“有招牌”改成招牌上的确切字符、语言、所在表面和画面位置。
 output_format: '逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；
 
   **不要引用证据原文**，不通过只写「缺失：≤15 字」；引不出原文写「无证据」并按不通过处理。

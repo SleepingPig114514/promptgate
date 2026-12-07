@@ -364,6 +364,70 @@ items:
 
     '
   fail_hint: 把对白/演唱从 `overall_soundscape` 删掉，只保留风雨、脚步、布料、撞击、呼吸等环境与动作音。
+- id: voice_dialogue_once
+  scope: 声音
+  name: 逐字台词只出现一次
+  source: skills/short-drama-video-prompts/SKILL.md:94「且逐字对白在单镜可复制正文中只出现一次。」
+  ask: '同一句逐字对白是否在单镜可复制正文中只出现一次，没有在动作段和声音段各抄一遍？
+
+    '
+  fail_hint: 保留声音时间线里的逐字台词，把动作段的重复引文改成“按时间引用该句”或只写说话人。
+- id: voice_timeline
+  scope: 声音
+  name: 发声时间线四要素
+  source: skills/short-drama-video-prompts/SKILL.md:93「把允许的发声按来源、说话人、口语语言和顺序写成完整时间线」
+  ask: '有对白、VO 或 OS 时，声音是否按来源、说话人、口语语言和顺序写成一条完整时间线？
+
+    '
+  fail_hint: 按时间顺序逐条列出“来源—说话人—语言—台词”，缺项补齐，未发声区间标环境声或静默。
+- id: voice_duration_fit
+  scope: 声音
+  name: 台词说得完
+  source: skills/short-drama-video-prompts/SKILL.md:85「秒段加总正确不代表台词说得完。」
+  ask: '每句台词是否能在本镜实际发声窗口内说完，按语速估算的时长不超过可用窗口？
+
+    '
+  fail_hint: 删减台词或延长本镜到能容纳该句的时长，不能只改秒段分配。
+- id: voice_no_dialogue
+  scope: 声音
+  name: 无对白镜写底声或静默
+  source: skills/short-drama-video-prompts/SKILL.md:98「无对白镜写清底声或静默及其覆盖区间」
+  ask: '无对白镜是否写明底声或静默，并给出其覆盖的时间区间？
+
+    '
+  fail_hint: 补一句“全镜环境声为……，覆盖 0–N 秒”或“全镜静默”，不要留空。
+- id: voice_audio_ref
+  scope: 声音
+  name: 参考音频行六项齐全
+  source: skills/short-drama-video-prompts/SKILL.md:58「`- 参考音频：REF-<slot>（顺序：<n>）· <音频路径>《<中文名称>》（用途：音色；角色：<人物名>；控制：<范围>；不得控制：<范围>）》`」
+  ask: '参考音频行是否同时写出音频路径、中文名称、用途“音色”、角色名、控制范围和不得控制范围？
+
+    '
+  fail_hint: 按“- 参考音频：REF-<slot>（顺序：n）· 路径《中文名》（用途：音色；角色：……；控制：……；不得控制：……）”补齐六项，路径照抄视觉设定的声音参考。
+- id: voice_audio_negative
+  scope: 声音
+  name: 参考音频不得控制三项
+  source: skills/short-drama-video-prompts/SKILL.md:61「`不得控制` 至少写 `台词、语气、情绪`」
+  ask: '参考音频的“不得控制”是否至少逐项写出台词、语气、情绪三项？
+
+    '
+  fail_hint: 把“不得控制”补成“台词、语气、情绪”，用顿号分隔，不用“与”连接。
+- id: voice_extra_sources
+  scope: 声音
+  name: 不添加来源没有的声源
+  source: skills/short-drama-video-prompts/SKILL.md:127「不添加来源没有的声源或重复限制。」
+  ask: '声音是否只包含来源已有的声源，没有添加来源没有的人声、音效或重复的发声限制？
+
+    '
+  fail_hint: 删掉来源未写的声源与重复限制，只保留剧本或声音方向列出的声音层。
+- id: voice_music_chapter
+  scope: 声音
+  name: 时间线音乐章节五要素
+  source: skills/short-drama-video-prompts/SKILL.md:154-155「用户明确要求时间线音乐时，在本文档增加独立章节，写使用区间、剧情功能、进入/退出、动态曲线和」
+  ask: '用户要求时间线音乐时，文档是否有独立章节写明使用区间、剧情功能、进入/退出、动态曲线和禁用项？
+
+    '
+  fail_hint: 补独立音乐章节，把五项逐项写全，歌词只用用户提供或明确接受的文本。
 output_format: '逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；
 
   **不要引用证据原文**，不通过只写「缺失：≤15 字」；引不出原文写「无证据」并按不通过处理。

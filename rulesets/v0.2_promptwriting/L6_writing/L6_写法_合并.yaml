@@ -199,6 +199,38 @@ items:
 
     '
   fail_hint: 在 `[Shot 1]` 开头补风格词与初始构图句，如 `Live-action, cinematic, a low-angle medium shot opens ...`。
+- id: wri_no_subtitle
+  scope: 写法
+  name: 正文直白声明不生成非画内字幕
+  source: skills/short-drama-video-prompts/SKILL.md:92「正文用本镜已解析的视频提示词语言直接写明任何时刻都不生成非画内字幕、caption 和对白文字叠加」
+  ask: '正文是否用本镜提示词语言直接声明“全镜任何时刻都不生成非画内字幕、caption 和对白文字叠加”？
+
+    '
+  fail_hint: 把“文字层为空”改成直白的“全镜任何时刻不生成字幕、caption 和对白文字叠加”。
+- id: wri_clean_copy
+  scope: 写法
+  name: 正文不含占位符流程与路径
+  source: skills/short-drama-video-prompts/SKILL.md:134「正文可直接复制，不含占位符、流程说明、文件路径或 QA 结论。」
+  ask: '可复制正文是否不含占位符、流程说明、文件路径或 QA 结论？
+
+    '
+  fail_hint: 删掉“<待填>”“见某文件”“已检查通过”等字样，只留可直接进模型的描述。
+- id: wri_quote_verbatim
+  scope: 写法
+  name: 引号中文逐字有据
+  source: skills/short-drama-video-prompts/SKILL.md:129「正文里被引号或 `<d>` 包起来的中文必须逐字来自《剧本.md》，画内标牌文字可来自《视觉设定.md》；」
+  ask: '正文引号或 `<d>` 内的中文（四字以上）是否逐字来自剧本、视觉设定或分镜自己写下的画内文字，而没有改写或新造？
+
+    '
+  fail_hint: 把改写过的引文替换成剧本原文；剧本没有的台词回到剧本补写，不在提示词里造。
+- id: wri_dialect
+  scope: 写法
+  name: 采用命中方言不套相近模型
+  source: skills/short-drama-video-prompts/SKILL.md:50「套用相近模型的语法」
+  ask: '正文结构是否采用命中目标模型的方言，包括素材 role 与正文语法，而没有套用相近模型的语法？
+
+    '
+  fail_hint: 按命中的方言文档重写素材 role 与正文结构，删掉相近模型的字段名和语法。
 output_format: '逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；
 
   **不要引用证据原文**，不通过只写「缺失：≤15 字」；引不出原文写「无证据」并按不通过处理。

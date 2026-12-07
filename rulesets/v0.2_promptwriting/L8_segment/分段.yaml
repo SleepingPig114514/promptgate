@@ -88,6 +88,15 @@ items:
 
     '
   fail_hint: 在段首补一句继承状态描述，如 `Shards of glass still litter the floor, the right hand stays empty.`，并删掉其中的代词与段号。
+- id: seg_chain_order
+  scope: 分段
+  name: 正文七段顺序
+  source: skills/short-drama-video-prompts/SKILL.md:88「写“静态锚点 → 起点 → 唯一动作（触发、接触、落点）→ 次级反应 → 运镜 → 声音 →
+    终点”」
+  ask: '正文是否按“静态锚点→起点→唯一动作→次级反应→运镜→声音→终点”的顺序组织，没有把声音或运镜提前、也没有漏段？
+
+    '
+  fail_hint: 按七段重排，缺的段补写，尤其把次级反应放在动作之后、运镜之前。
 output_format: '逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；
 
   **不要引用证据原文**，不通过只写「缺失：≤15 字」；引不出原文写「无证据」并按不通过处理。
