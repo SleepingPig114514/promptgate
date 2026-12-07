@@ -8,6 +8,7 @@
     dups     字段法打分产候选对（层不作为去重单元），每条新条款取 top-N，写成待裁决表。
              --tag-plan <t05产物> 时**先分套再查重**：always 只比主库 L*/、同 轴/值 只比
              `_cond/<轴>/<值>.yaml` 组内条、新标签跳过；缺省/--all-pairs 保持全库比对。
+             分组模式 top-N 按落位分档：always 5 / 已有标签 3 / 新标签 0；--top 显式传入覆盖分档。
              每对候选标 `同套/跨套`，跨套不比（省 token、防跨套误删）。
     rate     解析裁决表，算同判法率、查异常（四档：同判法／包含／重叠但独立／不同判法；
              同一旧条被 ≥3 条新条判「包含」且未完成接手也计异常）。分母只算同组对；
@@ -1019,7 +1020,18 @@ def cmd_dups(a):
     for n in news:
         by_layer.setdefault(n["layer"], []).append(n)
 
-    top_n = max(0, int(getattr(a, "top", 5)))
+    # top-N 分档：同套组的目标集小（`_cond/<轴>/<值>` 常见 20–40 条），top-5 过宽。
+    # 分组模式缺省按落位取：always 5 / 已有标签 3 / 新标签 0（新标签不进 groups）；
+    # 显式 `--top N` 一律覆盖分档（含 0 = 全量）。全库模式不分档，仍 5。
+    top_arg = getattr(a, "top", None)
+    top_explicit = top_arg is not None
+    top_n = max(0, int(top_arg if top_explicit else 5))
+    TOP_BY_KIND = {"always": 5, "cond": 3}
+
+    def _top_for(g):
+        return top_n if top_explicit else TOP_BY_KIND.get(g["kind"], 5)
+
+    top_desc = (str(top_n) if top_n else "全量") if top_explicit else "5"
 
     # 先分套再查重（默认）：--tag-plan 给 t05 落位 → 按套分组比对；
     # 缺省或 --all-pairs 时保持全库比对（向后兼容）。
@@ -1028,6 +1040,12 @@ def cmd_dups(a):
     #   新标签（文件不存在或 0 条）→ 不产生候选对，直接跳过。
     tag_plan = None
     grouped = bool(getattr(a, "tag_plan", None)) and not getattr(a, "all_pairs", False)
+    if top_explicit:
+        top_rule = "统一 top-%s（--top 显式覆盖分档）" % (top_n or "全量")
+    elif grouped:
+        top_rule = "always 组 top-5、已有标签组 top-3、新标签 0"
+    else:
+        top_rule = "每条新条款 top-%s" % (top_n or "全量")
     k_grp = x_grp = y_grp = 0
     skipped = []
     if grouped:
@@ -1095,10 +1113,16 @@ def cmd_dups(a):
     total_possible = sum(len(g["news"]) * len(g["refs"]) for g in groups)
     n_compared = sum(len(g["news"]) for g in groups)
 
+    if grouped:
+        if top_explicit:
+            out("每组 top-N：%s（--top %s 显式指定，覆盖分档）" % (top_desc, top_arg))
+        else:
+            out("每组 top-N：always 5 / 已有标签 3 / 新标签 0（--top 未指定）")
+
     scored_by_new = []
     for g in groups:
         for n in g["news"]:
-            scored = _score_new(n, g["refs"], top_n)
+            scored = _score_new(n, g["refs"], _top_for(g))
             for p in scored:
                 p["group"] = _pair_group(p["n"], p["r"])
             scored_by_new.append((n, scored))
@@ -1150,8 +1174,7 @@ def cmd_dups(a):
         body.append("> 覆盖度那一项是给「新条短句 vs 旧条长段」用的：只用 Jaccard 会把真对子稀释掉。")
         if grouped:
             body.append("> **分组比对**（先分套再查重）：always 只比主库 `L*/`；`轴/值` 只比 "
-                        "`_cond/<轴>/<值>.yaml` 组内条；跨套不比、新标签跳过。各取 top-%s%s。"
-                        % (top_n or "全量", "" if top_n else "（`--top 0`）"))
+                        "`_cond/<轴>/<值>.yaml` 组内条；跨套不比、新标签跳过。候选数：%s。" % top_rule)
         else:
             body.append("> **全层比对**——层不作为去重单元：每条新条款对全部现有判据打分，"
                         "各取 top-%s%s。" % (top_n or "全量", "" if top_n else "（`--top 0`）"))
@@ -1166,8 +1189,9 @@ def cmd_dups(a):
         body.append("| 新条款 | %d 条（%s） |" % (
             len(news), "先分套再查重" if grouped else "全层比对，不再限同层"))
         body.append("| 现有判据 | %d 条（`%s`） |" % (len(rules), rel(rs_dir)))
-        body.append("| 候选对 | %d 对（每条新条款 top-%s） |"
-                    % (len(pairs), top_n or "全量"))
+        body.append("| 候选对 | %d 对（%s） |"
+                    % (len(pairs), (top_rule if grouped
+                                    else "每条新条款 top-%s" % (top_n or "全量"))))
         body.append("| 跨层对 | %d 对 |" % len(cross_pairs))
         body.append("| 跨套对 | %d 对（%s） |" % (
             len(cross_pairs_group), "分组模式恒 0：跨套不比" if grouped else "全库模式未分组"))
@@ -1252,7 +1276,10 @@ def cmd_dups(a):
 
     out("新条款：%d 条；现有判据：%d 条（%s）" % (len(news), len(rules), rel(rs_dir)))
     out("覆盖 %d/%d 条新条款（%d/%d 对候选）" % (covered, n_compared, len(pairs), total_possible))
-    out("每条新条款保留 top-%s 候选" % (top_n or "全量"))
+    if grouped:
+        out("每条新条款保留候选：%s" % top_rule)
+    else:
+        out("每条新条款保留 top-%s 候选" % (top_n or "全量"))
     if covered < n_compared:
         miss = [n["id"] for n, lst in scored_by_new if not lst]
         out("【警告】仍有无候选的新条款（%d 条）：%s" % (len(miss), "、".join(miss[:10])))
@@ -4529,8 +4556,9 @@ def main():
     p.add_argument("clause_list", help="条款清单 md（建议 id/归层 表）或 t02 产出的条款 yaml")
     p.add_argument("--ruleset", default=os.path.join("rulesets", "v0.1_antidestroy"),
                    help="规则集目录（相对 promptgate 根或绝对路径）")
-    p.add_argument("--top", type=int, default=5,
-                   help="每条新条款保留的候选数（默认 5；0 = 全量候选）。对数 >120 时按批出多份需求单")
+    p.add_argument("--top", type=int, default=None,
+                   help="每条新条款保留的候选数（缺省按落位分档：分组模式 always 5 / 已有标签 3 / 新标签 0，"
+                        "全库模式 5；显式传入则覆盖分档；0 = 全量候选）。对数 >120 时按批出多份需求单")
     p.add_argument("--tag-plan", dest="tag_plan", default=None, metavar="t05产物md",
                    help="t05 标签产物：先分套再查重——always 只比主库 L*/、同 轴/值 只比 "
                         "`_cond/<轴>/<值>.yaml`、新标签跳过；缺省保持全库比对（向后兼容）")
