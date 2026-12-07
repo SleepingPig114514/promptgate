@@ -1,8 +1,11 @@
+# 技能 → 默认标签归属表（供 t05 / tagplan 判落位）
+# null   = 这套是通用规则，默认全 always
+# 按分支 = 内部有多个风格，按 source 分支分开、不得合并
 h3-realtime-toon-cgi: 画风域/toon_shaded
-cinema-director: null
-ksrsdv7: null
-scene-tone-calibration: null
+cinema-director: 按分支
+ksrsdv7: 按分支
+scene-tone-calibration: 按分支
+ksr-director-plus: 按分支
 h3-prompt-guide: null
-ksr-director-plus: null
 short-drama-video-prompts: null
 screenplay-dialogue-derivation: null

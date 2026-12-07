@@ -50,6 +50,10 @@
     python skill_intake.py lint    --list docs/条款清单_h3-prompt-writing.md [--skill-dir skills/h3-prompt-writing]
     python skill_intake.py lint    --ruleset rulesets/v0.1_antidestroy
     python skill_intake.py apply   out/requests/_apply_样例.yaml --ruleset rulesets/v0.1_antidestroy --dry-run
+    python skill_intake.py apply   out/requests/x_02_条款.yaml --tag-plan out/requests/x_t05_结果.md --ruleset rulesets/v0.2_promptwriting
+    python skill_intake.py apply   out/requests/x_02_条款.yaml --tag-plan out/requests/x_t05_结果.md --tag-verify out/requests/x_t06_结果.md --ruleset rulesets/v0.2_promptwriting
+    python skill_intake.py tagplan out/requests/x_02_条款.yaml --out out/requests/x_t05需求单.md
+    python skill_intake.py tagplan out/requests/x_02_条款.yaml --tag-plan out/requests/x_t05_结果.md --verify-out out/requests/x_t06需求单.md
     python skill_intake.py ai      out/requests/h3-prompt-writing_02_抽取.md --dry-run
     python skill_intake.py ai      out/requests/h3-prompt-writing_02_抽取.md --reasoning medium
     python skill_intake.py status                    # ＝ status --all（遍历 skills/）
@@ -94,6 +98,7 @@ from ruleset_loader import (  # noqa: E402 —— 必须在 ROOT 定义之后
     list_sets as ruleset_list_sets,
     load as load_ruleset_items,
     read_doc as ruleset_read_doc,
+    tag_index as ruleset_tag_index,
 )
 
 # 操作信号词：只提示「这节可能在讲人怎么动手」，不构成结论
@@ -1956,7 +1961,8 @@ def lint_ruleset(rs_dir, only=None):
 
     if _new_tags:
         out("  新建标签（无历史条数）：%s —— 值不在历史标签表（COND_ORDER），属新建；"
-            "apply 新建须带 tag_reason、同批 ≤3 个" % "、".join(_new_tags))
+            "apply 新建须带 tag_reason（写明这是哪一套），单条也可成标签、不设数量上限"
+            % "、".join(_new_tags))
         out("")
 
     # ── 统计（全集）
@@ -2383,6 +2389,228 @@ def load_tag_plan(path):
     return plan
 
 
+# 新建标签的 tag_reason 门槛：必填、≥10 字、不得只写「都不合适」这类空话。
+# 「单条也可成标签」「不设数量上限」——不再限制同批新建个数。
+TAG_REASON_MIN = 10
+TAG_REASON_LAZY = ("都不合适", "都不适合", "不适合", "不合适", "没有合适",
+                   "无合适", "都不行", "没有标签", "其他")
+
+
+def check_tag_reason(reason):
+    """→ (是否合格, 说明)。新建值必须有实质理由：写明「这是哪一套」。"""
+    s = (reason or "").strip()
+    if not s:
+        return False, "新建标签必须给 tag_reason：要写明这是哪一套（不能留空）"
+    core = re.sub(r"[\s。，、；;,.!！?？:：\"'“”‘’（）()]", "", s)
+    if any(w in core for w in TAG_REASON_LAZY) and len(core) <= 12:
+        return False, "tag_reason 是空话（命中「%s」）：要写明这是哪一套" \
+            % "、".join(w for w in TAG_REASON_LAZY if w in core)
+    if len(s) < TAG_REASON_MIN:
+        return False, "tag_reason 太短（%d 字，须 ≥%d 字）：要写明这是哪一套（现：%s）" \
+            % (len(s), TAG_REASON_MIN, s)
+    return True, ""
+
+
+def load_tag_verify(path):
+    """解析 t06 复核表（`| # | 轴/值 | 判定 | 理由 |`）→ ({轴/值: {verdict, reject, reason}}, [顺序])。
+
+    只认 `驳回` 为驳回；`通过` 及空值不拦。缺 `轴/值`/`判定` 列或无数据行 → 参数错 exit 2。
+    """
+    if not os.path.isfile(path):
+        die_bad_arg("t06 复核产物不存在：%s（apply --tag-verify 需要它）" % path)
+    lines = read_lines(path)
+    t = find_table(parse_tables(lines), ["轴/值", "判定"])
+    if not t:
+        die_bad_arg("%s 里找不到含「轴/值」「判定」的表（t06 产物格式）" % rel(path))
+    assert t is not None
+    ct, cv, cr = col(t, "轴/值"), col(t, "判定"), col(t, "理由")
+    out_map, order = {}, []
+    for _ln, cells in t["rows"]:
+        if len(cells) <= max(ct, cv):
+            continue
+        tag = cells[ct].strip().strip("`").strip()
+        if not tag or tag in ("轴/值",):
+            continue
+        verdict = cells[cv].strip().strip("`").strip()
+        reason = cells[cr].strip() if 0 <= cr < len(cells) else ""
+        if tag not in out_map:
+            order.append(tag)
+        out_map[tag] = {"verdict": verdict, "reject": verdict == "驳回",
+                        "reason": reason}
+    if not out_map:
+        die_bad_arg("%s 的 t06 表没有数据行" % rel(path))
+    return out_map, order
+
+
+def _tagplan_ruleset(a):
+    """tagplan 扫 `_cond/` 用的规则集：--ruleset 优先，否则默认集。"""
+    if getattr(a, "ruleset", None):
+        return resolve_ruleset_dir(a.ruleset)
+    try:
+        return ruleset_default_set()
+    except RulesetError as e:
+        die_bad_arg(str(e))
+
+
+def _tag_table(rs_dir):
+    """现扫 `_cond/` → (markdown 表, rows)。列：编号/轴/值/现有条数/条件。"""
+    rows = ruleset_tag_index(rs_dir)
+    tbl = ["| 编号 | 轴 | 值 | 现有条数 | 条件 |", "|---|---|---|---|---|"]
+    for r in rows:
+        tbl.append("| %d | %s | %s | %d | %s |"
+                   % (r["n"], r["axis"], r["unit"], r["count"], r["cond"] or "—"))
+    return "\n".join(tbl), rows
+
+
+def _source_affinity_text(rs_dir):
+    p = os.path.join(rs_dir, "_cond", "_来源归属.yaml")
+    if not os.path.isfile(p):
+        return "（未找到 `_cond/_来源归属.yaml`：本次无来源默认，全部按内容判）"
+    return "```yaml\n%s\n```" % read_text(p).strip()
+
+
+def _load_clauses_for_tagplan(path):
+    """读条款 yaml → (条目列表, 备注)；格式错 / 不存在统一 exit 2（tagplan 的口径）。"""
+    if not os.path.isfile(path):
+        die_bad_arg("条款 yaml 不存在：%s" % path)
+    buf = io.StringIO()
+    frag, note = [], ""
+    try:
+        with contextlib.redirect_stdout(buf):
+            frag, note = load_fragment(path)
+    except SystemExit:
+        msg = buf.getvalue().strip()
+        die_bad_arg("条款 yaml 解析失败：%s%s" % (rel(path), ("（%s）" % msg) if msg else ""))
+    return [it for it in frag if isinstance(it, dict)], note
+
+
+def _looks_like_t05(path):
+    """位置参数是不是 t05 产物（含 id/落位 表）——verify 模式用它自动认输入。"""
+    if not os.path.isfile(path):
+        return False
+    return find_table(parse_tables(read_lines(path)), ["id", "落位"]) is not None
+
+
+def _new_tag_block(decisions, by_id, rs_dir):
+    """从 t05 落位里挑出「新建值」（值文件不存在）→ (顺序, tag→reason, tag→[(id, item)])。"""
+    order, reasons, members = [], {}, {}
+    for ident, d in decisions.items():
+        tag = d["tag"]
+        if not tag or "/" not in tag:
+            continue
+        axis, value = [p.strip() for p in tag.split("/", 1)]
+        if not axis or not value:
+            continue
+        if os.path.isfile(os.path.join(rs_dir, "_cond", axis, value + ".yaml")):
+            continue
+        if tag not in reasons:
+            order.append(tag)
+            reasons[tag] = d["tag_reason"]
+        members.setdefault(tag, []).append((ident, by_id.get(ident)))
+    return order, reasons, members
+
+
+def _render_new_tag_inputs(order, reasons, members):
+    if not order:
+        return "（本批没有新建标签）"
+    blocks = []
+    for tag in order:
+        axis, value = [p.strip() for p in tag.split("/", 1)]
+        lines = ["### `%s`（条件 %s）" % (tag, value),
+                 "- tag_reason：%s" % (reasons.get(tag) or "—"), ""]
+        for ident, it in members.get(tag, []):
+            if not it:
+                lines.append("- **`%s`**｜（条款 yaml 里找不到该 id）" % ident)
+                continue
+            lines.append("- **`%s`**｜%s" % (ident, (it.get("name") or "").strip()))
+            lines.append("  - ask：%s" % (it.get("ask") or "").strip().replace("\n", " "))
+            lines.append("  - source：%s" % (it.get("source") or "").strip().replace("\n", " "))
+            lines.append("  - fail_hint：%s" % (it.get("fail_hint") or "").strip().replace("\n", " "))
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
+
+
+def _same_axis_table(rs_dir, order):
+    axes = []
+    for tag in order:
+        axis = tag.split("/", 1)[0].strip()
+        if axis and axis not in axes:
+            axes.append(axis)
+    rows = ruleset_tag_index(rs_dir)
+    tbl = ["| 轴 | 现有值 | 条数 | 条件 |", "|---|---|---|---|"]
+    for r in rows:
+        if r["axis"] in axes:
+            tbl.append("| %s | %s | %d | %s |"
+                       % (r["axis"], r["unit"], r["count"], r["cond"] or "—"))
+    if len(tbl) == 2:
+        return "（同轴暂无现有标签）"
+    return "\n".join(tbl)
+
+
+def cmd_tagplan(a):
+    """t05 需求单（整批条款 → 落位）／t06 复核需求单（只含新建标签及其条款）。"""
+    rs_dir = _tagplan_ruleset(a)
+    pos_is_t05 = _looks_like_t05(a.clause_yaml)
+
+    if getattr(a, "verify_out", None):
+        if pos_is_t05:
+            decisions_path, clauses_path = a.clause_yaml, a.clauses
+        else:
+            decisions_path, clauses_path = a.tag_plan, a.clause_yaml
+        if not decisions_path:
+            die_bad_arg("--verify-out 需要 t05 产物：给 --tag-plan <t05产物 md>，"
+                        "或把 t05 产物作为位置参数并加 --clauses")
+        if not clauses_path:
+            die_bad_arg("--verify-out 需要条款 yaml 取条款全文：位置参数给条款 yaml，"
+                        "或用 --clauses <条款yaml>")
+        decisions = load_tag_plan(decisions_path)
+        clauses, _note = _load_clauses_for_tagplan(clauses_path)
+        if not clauses:
+            die_bad_arg("条款 yaml 为空：%s（无法给 t06 内联条款全文）" % rel(clauses_path))
+        by_id = {}
+        for it in clauses:
+            ident = str(it.get("id") or "").strip()
+            if ident:
+                by_id[ident] = it
+        order, reasons, members = _new_tag_block(decisions, by_id, rs_dir)
+        if not order:
+            die_bad_arg("本批没有新建标签（t05 落位全是现有值或 always），无需 t06 复核")
+        text = render("t06_标签落位复核.md", {
+            "新建数": str(len(order)),
+            "新建标签与条款": _render_new_tag_inputs(order, reasons, members),
+            "同轴标签表": _same_axis_table(rs_dir, order),
+        })
+        size = write_text(a.verify_out, text)
+        out("t06 需求单：%s" % rel(os.path.abspath(a.verify_out)))
+        out("规则集：%s" % rel(rs_dir))
+        out("新建标签 %d 个：%s" % (len(order), "、".join(order)))
+        out("t05 产物：%s ／ 条款 yaml：%s"
+            % (rel(os.path.abspath(decisions_path)), rel(os.path.abspath(clauses_path))))
+        out("已写：%s（%d 字节）" % (rel(os.path.abspath(a.verify_out)), size))
+        return 0
+
+    if pos_is_t05:
+        die_bad_arg("tagplan 的 t05 模式要的是条款 yaml，不是 t05 产物；要出 t06 请加 --verify-out")
+    if not getattr(a, "out", None):
+        die_bad_arg("tagplan 需要 --out <需求单.md>（t05 需求单输出路径），或用 --verify-out 出 t06")
+    clauses, _note = _load_clauses_for_tagplan(a.clause_yaml)
+    if not clauses:
+        die_bad_arg("条款 yaml 为空：%s（没有可判的条款）" % rel(a.clause_yaml))
+    tag_tbl, tag_rows = _tag_table(rs_dir)
+    text = render("t05_标签判定.md", {
+        "条数": str(len(clauses)),
+        "条款yaml": "```yaml\n%s\n```" % read_text(a.clause_yaml).strip(),
+        "标签表": tag_tbl,
+        "来源归属": _source_affinity_text(rs_dir),
+    })
+    size = write_text(a.out, text)
+    out("规则集：%s" % rel(rs_dir))
+    out("条款：%d 条（%s）" % (len(clauses), rel(os.path.abspath(a.clause_yaml))))
+    out("现扫标签：%d 个（%d 个轴）" % (len(tag_rows), len(set(r["axis"] for r in tag_rows))))
+    out("已写：%s（%d 字节）" % (rel(os.path.abspath(a.out)), size))
+    return 0
+
+
 def apply_write_gate(frag, live_ids):
     """apply 写前自检：对本次将写入的每一条跑门槛 1/3/4/5 + 目标集重复 id。
 
@@ -2473,17 +2701,22 @@ def cmd_apply(a):
     print("写前自检：本次 %d 条全过门槛1/3/4/5（L* 与 _cond 均无重名）。" % len(frag))
 
     # ── 标签落位（读 t05 产物，不读条目自带 tag）：always → L*；`轴/值` → _cond。
-    #    轴必须是 _cond/ 下现存六个目录之一（脚本不得建轴）；新建值必须给 tag_reason；同批 ≤3。
+    #    轴必须是 _cond/ 下现存六个目录之一（脚本不得建轴）；新建值必须写明「这是哪一套」，
+    #    单条也可成标签、不设数量上限；--tag-verify 可按 t06 把被驳回的新建值转 always。
     tag_plan = None
     if getattr(a, "tag_plan", None):
         tag_plan = load_tag_plan(a.tag_plan)
     else:
         print("【未给 --tag-plan】本次全部按 always 落 L*（不读条目自带 tag）。")
-    tag_info, new_tags, tag_probs = {}, {}, []
+    tag_verify = {}
+    if getattr(a, "tag_verify", None):
+        tag_verify, _taorder = load_tag_verify(a.tag_verify)
+    tag_info, new_tags, tag_probs, tag_transfers = {}, {}, [], []
     for n, it in enumerate(frag, 1):
         if not isinstance(it, dict):
             continue
         ident = str(it.get("id") or "").strip() or "#%d" % n
+        clause_name = str(it.get("name") or "").strip()
         raw_layer = str(it.get("layer") or "").strip()
         if tag_plan is None:
             tag, reason = "", ""
@@ -2508,19 +2741,33 @@ def cmd_apply(a):
                                      "脚本不得建轴）" % (axis, "／".join(cond_axes) or "无")))
             continue
         target = os.path.join(rs_dir, "_cond", axis, value + ".yaml")
-        if not os.path.isfile(target):
-            if not reason:
-                tag_probs.append((ident, "新建标签 %s 必须给 tag_reason（为何现有标签不适合）" % tag))
+        is_new = not os.path.isfile(target)
+        if is_new and tag in tag_verify and tag_verify[tag]["reject"]:
+            tag_info[n]["tag"] = ""                  # t06 驳回 → 该条落 always
+            tag_transfers.append((ident, clause_name, tag, tag_verify[tag]["reason"]))
+            continue
+        if is_new:
+            ok, why = check_tag_reason(reason)
+            if not ok:
+                tag_probs.append((ident, "%s（标签 %s）" % (why, tag)))
                 continue
             new_tags.setdefault(tag, reason)
-    if len(new_tags) > 3:
-        tag_probs.append(("—", "同批新建标签 %d 个，超过 3 个上限：%s"
-                          % (len(new_tags), "、".join(sorted(new_tags)))))
     if tag_probs:
         print("\n【标签落位不过】%d 处，拒绝写入（exit 7）" % len(tag_probs))
         for ident, why in tag_probs:
             print("  %s · %s" % (ident, why))
         return 7
+    if tag_verify:
+        n_rej = sum(1 for v in tag_verify.values() if v["reject"])
+        print("标签复核（--tag-verify %s）：判定 %d 条，驳回 %d 个"
+              % (rel(a.tag_verify), len(tag_verify), n_rej))
+        if tag_transfers:
+            print("驳回→转 always（%d 条）：" % len(tag_transfers))
+            for ident, cname, tag, creason in tag_transfers:
+                print("  %s%s · %s · 驳回→转 always · %s"
+                      % (ident, ("（%s）" % cname) if cname else "", tag, creason or "—"))
+        else:
+            print("  无驳回命中本次写入的新建值。")
     n_tagged = sum(1 for v in tag_info.values() if v["tag"])
     print("标签落位：t05 %d 条（always %d ／ 条件 %d）；新建值 %d 个%s"
           % (len(tag_info), len(tag_info) - n_tagged, n_tagged, len(new_tags),
@@ -2657,10 +2904,11 @@ def cmd_apply(a):
               (axis, value, "（新建）" if is_new else "", rel(path), total))
         print(block.rstrip("\n"))
     if new_tags:
-        print("\n新建标签清单：轴/值 · 条件 · reason")
+        print()
         for tag in sorted(new_tags):
             axis, value = [p.strip() for p in tag.split("/", 1)]
-            print("  %s · 条件 %s · %s" % (tag, value, new_tags[tag]))
+            print("【新建标签】%s · 条件 %s · reason: %s" % (tag, value, new_tags[tag]))
+        print("共新建 %d 个（请复核）" % len(new_tags))
 
     if a.dry_run:
         print("\n[干跑] 未修改任何文件；确认无误后去掉 --dry-run 落盘。")
@@ -4125,6 +4373,31 @@ def main():
                         "仅历史段有不过 exit 0。不给则保持旧口径（有不过即 7）")
     p.set_defaults(fn=cmd_lint)
 
+    p = sub.add_parser(
+        "tagplan",
+        help="生成 t05 需求单（整批条款→落位）；--verify-out 生成 t06 复核需求单（只含新建标签）",
+        description="tagplan —— 读 prompts/intake/t05_标签判定.md 模板，替换 {{条数}}/{{条款yaml}}/"
+                    "{{标签表}}/{{来源归属}}，产 t05 需求单。\n"
+                    "  · t05：tagplan <条款yaml> --out <t05需求单.md>\n"
+                    "  · t06：tagplan <条款yaml> --tag-plan <t05产物.md> --verify-out <t06需求单.md>\n"
+                    "         （或把 t05 产物作为位置参数并加 --clauses <条款yaml>）\n"
+                    "缺模板或条款为空 → exit 2。",
+        epilog="例：python skill_intake.py tagplan out/requests/x_02_条款.yaml --out out/requests/x_t05.md\n"
+               "     python skill_intake.py tagplan out/requests/x_02_条款.yaml --tag-plan out/requests/x_t05_结果.md "
+               "--verify-out out/requests/x_t06.md",
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("clause_yaml", help="条款 yaml（t02 产物）；verify 模式也可直接给 t05 产物 md")
+    p.add_argument("--out", default=None, metavar="需求单md", help="t05 需求单输出路径")
+    p.add_argument("--verify-out", dest="verify_out", default=None, metavar="t06需求单md",
+                   help="t06 复核需求单输出路径（只含新建标签及其条款）")
+    p.add_argument("--tag-plan", dest="tag_plan", default=None, metavar="t05产物md",
+                   help="verify 模式：t05 产物（落位 + tag_reason）")
+    p.add_argument("--clauses", default=None, metavar="条款yaml",
+                   help="verify 模式：位置参数是 t05 产物时，用它给条款全文")
+    p.add_argument("--ruleset", default=None, metavar="名或路径",
+                   help="扫 _cond/ 的规则集（缺省=默认集）")
+    p.set_defaults(fn=cmd_tagplan)
+
     p = sub.add_parser("apply", help="校验 yaml 片段并插入规则集（插在 items 末尾／retired: 之前）；失败不写或回滚")
     p.add_argument("fragment", help="yaml 片段（顶层列表，或含 items: 的映射）")
     p.add_argument("--ruleset", default=os.path.join("rulesets", "v0.1_antidestroy"),
@@ -4140,6 +4413,9 @@ def main():
     p.add_argument("--tag-plan", dest="tag_plan", default=None, metavar="t05产物md",
                    help="t05 标签判定产物：按 id 读落位（always／轴/值）落 L*/ 或 _cond/；"
                         "不读条目自带 tag 字段。缺省＝全部 always 落 L*")
+    p.add_argument("--tag-verify", dest="tag_verify", default=None, metavar="t06产物md",
+                   help="t06 新建标签复核产物：判定为「驳回」的新建值不建文件，该条落 always；"
+                        "报告逐条列「驳回→转 always · 理由」。缺省不启用")
 
     p = sub.add_parser(
         "ai",
