@@ -20,7 +20,9 @@ CASES = [
     ("Z20 scenetrans", "Z20",
      "[Shot 1] the camera holds a frame, the line runs, <scenetrans> "
      "[Shot 2] the camera holds another frame, <scenetrans> the line continues.",
-     "[Shot 1] the camera holds a frame. [Shot 2] the camera holds another frame."),
+     # 反样本必须含 <d> 台词：Z20 只对「台词跨切」要求 <scenetrans>，无台词段本来就豁免。
+     "[Shot 1] the camera holds a frame. (S1) says: <d>a line that starts here "
+     "[Shot 2] the camera holds another frame. and ends here</d>"),
     ("Z21 一个 <d> 块", "Z21",
      "<Subject 2> (S2) says: <d>你吃饭怎么这么客气啊，别客气，赶紧吃</d>",
      "<Subject 2> (S2) says: <d>你吃饭怎么这么客气啊</d> then keeps going <d>别客气，赶紧吃</d>"),
