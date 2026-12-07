@@ -450,6 +450,31 @@ python audit_rules.py                       # 规则结构审计
 python build_packs.py                       # 重建三包（改完规则必跑）
 ```
 
+### 条件标签：always 恒跑，标签只追加
+
+主库 129 条 always 恒跑，`_cond/` 六轴标签只做追加。编号 1–20 固定（`python judge.py tags` 打全表）：
+
+| # | 标签 | # | 标签 | # | 标签 | # | 标签 |
+|---|---|---|---|---|---|---|---|
+| 1 | 画风域/toon_shaded | 6 | 内容/has_dialogue | 11 | 结构/single_shot | 16 | 题材/wuxia |
+| 2 | 画风域/cel_2d | 7 | 内容/fight_only | 12 | 结构/has_cut | 17 | 题材/daily |
+| 3 | 画风域/cg_3dcg | 8 | 内容/speed_check | 13 | 结构/continuation | 18 | 题材/horror |
+| 4 | 画风域/ink | 9 | 内容/has_prop | 14 | 结构/stitch | 19 | 阶段/first_frame |
+| 5 | 画风域/realistic | 10 | 内容/has_sfx | 15 | 平台/h3 | 20 | 阶段/delivery |
+
+| 写法 | 行为 |
+|---|---|
+| 不传 `--tags` | 129 ＋ 按稿子自动推断（声明表优先，缺失回落正则）；`judge units` 无稿 → 只 129 |
+| `--tags none` | 只 129 |
+| `--tags 1,6` ／ 画风域/toon_shaded ／ toon_shaded | 三种写法等价、可混写 |
+| `--tags all` | 拒绝，exit 2 并列出全部编号 |
+
+```bash
+python judge.py tags                        # 固定编号 + 条数 + 全选合计 169
+python judge.py plan --file <稿.md>          # 不调模型：打印【启用条件·勾选清单】+ 合计条数 + id SHA
+python judge.py units --tags 1,7            # 显式勾选
+```
+
 ### 退出码表
 
 | 码 | 含义 |

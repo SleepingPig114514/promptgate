@@ -56,8 +56,10 @@ NON_CONTENT_KEYS = ("file", "_file", "_from")
 
 # should_run 认得的 applies_if 值（唯一出处）。不在集合里的值不再静默当 always：
 # should_run 返回「按 always 处理」但带 why，skill_intake.lint 计不合格并打印。
-APPLIES_VALUES = ("always", "fight_only", "toon_style", "speed_check",
-                  "has_dialogue", "has_cut", "has_multi_shot")
+# 完整集合 = 下列基础 7 个 ＋ `_cond/` 里声明的全部「条件」（模块末尾派生，见
+# applies_values()：条件标签一旦定义就是合法的 applies_if，不该两处各写一份）。
+BASE_APPLIES_VALUES = ("always", "fight_only", "toon_style", "speed_check",
+                       "has_dialogue", "has_cut", "has_multi_shot")
 # 条件判据目录（六轴标签树）：默认不加载，--tags 选中才并入库
 COND_DIR = "_cond"
 
@@ -605,3 +607,27 @@ def list_sets():
             "includes": list(inc) if isinstance(inc, (list, tuple)) else [str(inc)],
         })
     return rows
+
+
+# ---------------------------------------------------------------- applies_if 合法值
+def applies_values(dirs=None):
+    """合法 applies_if = 基础 7 个 ＋ `_cond/**/条件` 里出现的全部取值（有序去重）。
+
+    dirs 缺省 = 默认集一个（多集叠加时按「多集取默认集」）。扫描任何异常都回落基础值：
+    这个集合是 lint/should_run 的判据表，读不到磁盘不该把整个工具拖死。
+    """
+    vals = [str(v) for v in BASE_APPLIES_VALUES]
+    try:
+        scan = list(dirs) if dirs is not None else [default_set()]
+        for d in scan:
+            for p in cond_files(d):
+                v = str((read_doc(p) or {}).get("条件") or "").strip()
+                if v and v not in vals:
+                    vals.append(v)
+    except Exception:
+        return tuple(BASE_APPLIES_VALUES)
+    return tuple(vals)
+
+
+# 放在模块末尾派生：cond_files/read_doc/default_set 都在上面定义好了。
+APPLIES_VALUES = applies_values()

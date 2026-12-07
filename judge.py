@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import hashlib
 import io
 import json
 import os
@@ -41,6 +42,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # 规则集的解析与「整份单元文件」的读法都只有一个实现：ruleset_loader.py。
@@ -1189,6 +1191,359 @@ def _file_section(raw, head_prefix):
     return NL.join(out).strip()
 
 
+# ───────────────────── 条件标签：固定编号 / 三种写法 / 默认推断 ─────────────────────
+# 语义（用户定，改之前先问）：
+#   · always 主库恒跑，标签只做追加；
+#   · 不传 --tags → always ＋ 按稿子自动推断的标签；
+#   · --tags none → 只要 always；--tags <选择> → 编号 / 轴-值 / 简名 三种写法都认；
+#   · all 拒绝（exit 2）——全选必须逐项写出来，让人看清自己勾了什么。
+COND_AXIS_ORDER = ("画风域", "内容", "结构", "平台", "题材", "阶段")
+# 轴内顺序也写死：编号是给人回填 --tags 用的，必须一眼能记住、换一天还一样。
+# 不用文件名 ASCII 排序（那会把 toon_shaded 排到第 5、has_dialogue 排到第 3），
+# 也不按条目数排（今天 0 条、明天 3 条就换号，回填的编号立刻指错）。
+# 新增标签不在表里 → 自动排到该轴末尾（按文件名），老编号一个不动。
+COND_ORDER = {
+    "画风域": ("toon_shaded", "cel_2d", "cg_3dcg", "ink", "realistic"),
+    "内容": ("has_dialogue", "fight_only", "speed_check", "has_prop", "has_sfx"),
+    "结构": ("single_shot", "has_cut", "continuation", "stitch"),
+    "平台": ("h3",),
+    "题材": ("wuxia", "daily", "horror"),
+    "阶段": ("first_frame", "delivery"),
+}
+
+
+def _tag_rank(axis, unit):
+    """(轴内名次, 是否在册, 名字)：在册的按 COND_ORDER，其余排末尾按文件名。"""
+    seq = COND_ORDER.get(axis) or ()
+    if unit in seq:
+        return (0, seq.index(unit), unit)
+    return (1, 0, unit)
+
+
+class TagError(Exception):
+    """--tags 写法不合法（调用方打【参数错】+ 编号清单，exit 2）。"""
+
+
+def _dw(s):
+    """显示宽度（中日韩全角算 2）。列对齐用 len() 会被中文挤歪。"""
+    return sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1 for ch in str(s))
+
+
+def _ljust_dw(s, w):
+    return str(s) + " " * max(0, w - _dw(s))
+
+
+def cond_index(dirs=None):
+    """`_cond/` 的固定编号清单：[{n, unit, axis, cond, count, path}]。
+
+    编号**固定**：轴序写死 COND_AXIS_ORDER，轴内按 COND_ORDER 的表序，从 1 起连续；
+    表里没有的新标签排到该轴末尾（按文件名）。空标签照样占号——不按「当前命中」跳号，
+    人回填 --tags 才不会勾错。多集（A+B）时同名标签只留先出现的（与 loader 同口径）。
+    """
+    dirs = list(dirs if dirs is not None else units_dirs())
+    rows, seen = [], set()
+    for d in dirs:
+        try:
+            cus = rl.cond_units(d, tags="all")
+        except rl.RulesetError:
+            continue
+        for cu in cus:
+            stem = os.path.splitext(os.path.basename(cu.get("path") or ""))[0]
+            name = (cu.get("unit") or stem or "").strip()
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            rows.append({"unit": name, "stem": stem or name,
+                         "axis": (cu.get("axis") or "").strip() or "（未标轴）",
+                         "cond": (cu.get("条件") or "").strip(),
+                         "count": len(cu.get("items") or []),
+                         "path": cu.get("path")})
+
+    def _key(r):
+        ax = r["axis"]
+        return (COND_AXIS_ORDER.index(ax) if ax in COND_AXIS_ORDER
+                else len(COND_AXIS_ORDER), ax, _tag_rank(ax, r["unit"]))
+
+    rows.sort(key=_key)
+    for i, r in enumerate(rows, 1):
+        r["n"] = i
+    return rows
+
+
+def tag_index_text(idx):
+    """编号清单原文：报错时给人照抄，不让人自己数。"""
+    out = ["全部编号（共 %d 个标签）：" % len(idx)]
+    for r in idx:
+        out.append(" %2d  %s %3d 条" % (r["n"], _ljust_dw(r["axis"] + "/" + r["unit"], 26),
+                                        r["count"]))
+    return out
+
+
+def parse_tags(raw, idx):
+    """--tags 的值 → 有序去重的 [unit]；None/空 → None（= 未指定，交给调用方推断）。
+
+    `none` → []（只要主库）。编号（1,6）/ 轴-值（画风域/toon_shaded）/ 简名（toon_shaded）
+    三种写法都认，可以混写；`none` 与具体标签混写时直接忽略 none（always 本来就恒跑）。
+    `all`（不分大小写）一律拒绝：报错里列出全部编号，逼人逐项写清。
+    """
+    if raw is None:
+        return None
+    s = str(raw).strip()
+    if not s:
+        return None
+    parts = [p for p in re.split(r"[,，、;；\s]+", s) if p]
+    if not parts:
+        return None
+    if any(p.lower() == "all" for p in parts):
+        raise TagError("不支持 all；要全选请逐个指定：--tags %s"
+                       % ",".join(str(r["n"]) for r in idx))
+    by_n = {r["n"]: r["unit"] for r in idx}
+    by_full = {(r["axis"] + "/" + r["unit"]).lower(): r["unit"] for r in idx}
+    by_name = {r["unit"].lower(): r["unit"] for r in idx}
+    out = []
+    for p in parts:
+        q = p.strip()
+        if q.lower() == "none":
+            continue
+        if re.fullmatch(r"\d+", q):
+            n = int(q)
+            name = by_n.get(n)
+            if name is None:
+                raise TagError("编号 %d 越界（只有 1–%d）" % (n, len(idx)))
+        else:
+            name = by_full.get(q.lower()) or by_name.get(q.lower())
+            if name is None:
+                raise TagError("认不出的标签：%s（编号 / 轴/值 / 简名 三种写法都试过）" % q)
+        if name not in out:
+            out.append(name)
+    return out
+
+
+def base_count():
+    """always 主库条数（不并条件条）。规则集解析失败 → 0，由调用方另行报错。"""
+    try:
+        return len(rl.load(rl.spec_text(None))[0])
+    except rl.RulesetError:
+        return 0
+
+
+def count_with(tags):
+    """always ＋ tags 选中条件条后的真实条数（去重后，以 loader 为准）。"""
+    try:
+        return len(rl.load(rl.spec_text(None), tags=list(tags or []))[0])
+    except rl.RulesetError:
+        return 0
+
+
+def print_checklist(idx, chosen, inferred=None, base=None, total=None):
+    """打印【启用条件·勾选清单】。inferred=None → 标题按「--tags 指定」写。"""
+    chosen = list(chosen or [])
+    if base is None:
+        base = base_count()
+    if total is None:
+        total = count_with(chosen)
+    if inferred is None:
+        print("【启用条件·勾选清单】← 为 --tags 指定；也可改稿内「## 声明」表，或回填编号")
+    else:
+        print("【启用条件·勾选清单】← 为本次自动推断；把编号回填 --tags，或改稿内「## 声明」表")
+    for r in idx:
+        mark = ""
+        if inferred is not None and r["unit"] in inferred:
+            reason = inferred[r["unit"]]
+            mark = "  ← " + (reason if reason.startswith("声明 ") else "命中 " + reason)
+        elif inferred is None and r["unit"] in chosen:
+            mark = "  ← 已选"
+        print("%2d  %s %3d 条%s" % (r["n"], _ljust_dw("%s/%s" % (r["axis"], r["unit"]), 26),
+                                    r["count"], mark))
+    print("─" * 32)
+    print("always 主库恒跑 %d 条（不参与勾选）" % base)
+    nums = [str(r["n"]) for r in idx if r["unit"] in chosen]
+    label = "推断结果" if inferred is not None else "已选"
+    print("%s：%s → 合计 %d 条" % (label, " + ".join(nums) if nums else "无", total))
+    return total
+
+
+# ---- 稿内「## 声明」表 → 标签（声明优先，缺失/留空回落正则）----
+_DECL_BOOLS = (
+    ("has_dialogue", ("有台词", "台词", "对白", "dialogue")),
+    ("fight_only", ("打斗", "武戏", "打戏", "fight")),
+    ("speed_check", ("高速", "速度", "speed")),
+    ("has_cut", ("多镜", "切镜", "镜头数", "cut")),
+    ("continuation", ("续段", "续接", "continuation")),
+)
+_DECL_STYLE_KEYS = ("画风", "风格", "style")
+_STYLE_LETTER = {"a": "realistic", "b": "cel_2d", "c": "cg_3dcg"}
+_STYLE_WORDS = (("三渲二", "toon_shaded"), ("toon", "toon_shaded"),
+                ("cel-shad", "toon_shaded"), ("cel shading", "toon_shaded"),
+                ("二维", "cel_2d"), ("cel_2d", "cel_2d"), ("cel2d", "cel_2d"),
+                ("水墨", "ink"), ("ink", "ink"),
+                ("3dcg", "cg_3dcg"), ("3d cg", "cg_3dcg"), ("三维", "cg_3dcg"),
+                ("cg", "cg_3dcg"),
+                ("写实", "realistic"), ("实拍", "realistic"), ("real", "realistic"))
+
+
+def _truth(v):
+    """是/否 一类值 → True/False/None（None=没写，回落正则）。"""
+    s = (v or "").strip().lower()
+    if not s:
+        return None
+    if s in ("是", "有", "yes", "y", "true", "1", "✓", "√", "on"):
+        return True
+    if s in ("否", "无", "没有", "no", "n", "false", "0", "×", "x", "off"):
+        return False
+    return None
+
+
+def _style_of_value(v, idx):
+    """声明里的画风值 → 标签名。字母（C1=A/B/C）与词（三渲二 / 3D CG / 写实）都认。"""
+    s = (v or "").strip()
+    low = s.lower()
+    if not low:
+        return None
+    for w, unit in _STYLE_WORDS:
+        if w in low:
+            return unit
+    m = re.match(r"^([a-z])[\s、.．)）\-—:：]?$", low)
+    if m:
+        return _STYLE_LETTER.get(m.group(1))
+    for r in (idx or []):
+        if low in (r["unit"].lower(), (r["axis"] + "/" + r["unit"]).lower()):
+            return r["unit"]
+    return None
+
+
+def parse_declaration(raw, idx=None):
+    """稿内「## 声明」表 → ({tag|'style': 值}, {key: 依据原文})。
+
+    认 `| C1 | 画风 | B |`、`| C3 | 有台词 | 是 |` 这种三列；值留空 = 没声明（回落正则）。
+    另认行内 `C1=B`（表被改坏时的兜底）。读不到 → ({}, {})，绝不抛异常。
+    """
+    got, why = {}, {}
+    try:
+        sec = _file_section(raw, "## 声明")
+    except Exception:
+        return got, why
+    if not sec:
+        return got, why
+    for line in sec.splitlines():
+        s = line.strip()
+        if s.startswith("|"):
+            cells = [c.strip() for c in s.strip("|").split("|")]
+            if len(cells) < 2:
+                continue
+            if all(not c or set(c) <= set("-: ") for c in cells):
+                continue                      # |---|---| 分隔行
+            head = " ".join(cells[:-1]).lower()
+            val = cells[-1]
+            code = cells[0]
+            key = None
+            if any(k in head for k in _DECL_STYLE_KEYS):
+                key = "style"
+            else:
+                for tag, kws in _DECL_BOOLS:
+                    if any(k in head for k in kws):
+                        key = tag
+                        break
+            if key is None:
+                continue                      # 表头 / 无关行
+            if key == "style":
+                unit = _style_of_value(val, idx)
+                if unit:
+                    got["style"] = unit
+                    why["style"] = "%s=%s" % (code, val)
+            else:
+                b = _truth(val)
+                if b is not None:
+                    got[key] = b
+                    why[key] = "%s=%s" % (code, val)
+            continue
+        for m in re.finditer(r"\b(C\d)\s*[=:：]\s*([A-Za-z\u4e00-\u9fff][^\s,，、|]*)", s):
+            code, val = m.group(1), m.group(2)
+            if code.upper() != "C1":
+                continue          # 其它编号不带项名，认不出是哪一项，不猜
+            unit = _style_of_value(val, idx)
+            if unit:
+                got["style"] = unit
+                why["style"] = "%s=%s" % (code, val)
+    return got, why
+
+
+def regex_tags(raw):
+    """正文正则推断 → ({unit: 依据}, {tag: 命中的原文})。只在 ```text 投段块里捡。"""
+    body = _prompt_body(raw or "")
+    got, hits = {}, {}
+
+    def _hit(pat, label=None):
+        m = re.search(pat, body, re.I)
+        if not m:
+            return ""
+        hits[label or m.group(0)] = m.group(0)
+        return m.group(0)
+
+    t = _hit(r"cel-shaded|三渲二")
+    if t:
+        got["toon_shaded"] = t
+    if re.search(r"<d>", body):
+        hits["<d>"] = "<d>"
+        got["has_dialogue"] = "<d>"
+    f = _hit(r"sword|剑刺")
+    if f:
+        got["fight_only"] = f
+    s = _hit(r"slams?|full speed")
+    if s:
+        got["speed_check"] = s
+    shots = sorted(set(re.findall(r"\[Shot \d+\]", body)))
+    if len(shots) >= 2:
+        hits["shots"] = shots
+        got["has_cut"] = "%d 个 %s" % (len(shots), "/".join(shots[:2]))
+    c = _hit(r"continuation|airlock|续段")
+    if c:
+        got["continuation"] = c
+    return got, hits
+
+
+_DECL_LABEL = {"has_dialogue": "有台词", "fight_only": "打斗", "speed_check": "高速",
+               "has_cut": "多镜", "continuation": "续段", "style": "画风"}
+
+
+def infer_tags(raw, idx=None):
+    """稿子 → (标签名单, {unit: 依据}, 警告)。声明优先；声明与正文不一致 → 告警并以声明为准。"""
+    decl, decl_why = parse_declaration(raw, idx)
+    reg, _hits = regex_tags(raw)
+    reg_style = reg.get("toon_shaded")
+    final, warns = {}, []
+
+    def _code(k):
+        return decl_why.get(k, "").split("=")[0]
+
+    # 画风：声明给了就只认声明（一个标签），否则用正则检出的三渲二
+    if decl.get("style"):
+        final[decl["style"]] = "声明 " + decl_why.get("style", "")
+        if reg_style and decl["style"] != "toon_shaded":
+            warns.append("[声明不一致] 画风：声明=%s（%s），正文检出 %s→toon_shaded（以声明为准）"
+                         % (decl["style"], decl_why.get("style", ""), reg_style))
+    elif reg_style:
+        final["toon_shaded"] = reg["toon_shaded"]
+
+    for tag, _kws in _DECL_BOOLS:
+        r_hit = reg.get(tag)
+        if tag in decl:
+            if decl[tag]:
+                final[tag] = "声明 " + decl_why.get(tag, "")
+            if decl[tag] and not r_hit:
+                warns.append("[声明不一致] %s：声明=是（%s），正文未检出（以声明为准）"
+                             % (_DECL_LABEL.get(tag, tag), _code(tag)))
+            elif (not decl[tag]) and r_hit:
+                warns.append("[声明不一致] %s：声明=否（%s），正文检出 %s（以声明为准）"
+                             % (_DECL_LABEL.get(tag, tag), _code(tag), r_hit))
+        elif r_hit:
+            final[tag] = r_hit
+
+    order = {r["unit"]: r["n"] for r in (idx or cond_index())}
+    tags = sorted(final, key=lambda t: order.get(t, 999))
+    return tags, final, warns
+
+
 SPECS_DIR = os.path.join(HERE, "specs")
 
 
@@ -1341,14 +1696,24 @@ def parse_unit_output(text, items):
 
 def cmd_units(args):
     print("========== 判定单元 ==========")
-    tags = getattr(args, "tags", "") or ""
-    if tags:
-        print("条件标签：%s（已并入库）" % tags)
+    idx = cond_index()
+    try:
+        chosen = parse_tags(getattr(args, "tags", ""), idx)
+    except TagError as e:
+        print("【参数错】%s" % e)
+        for line in tag_index_text(idx):
+            print(line)
+        return 2
+    if chosen is None:
+        # 本入口不读稿子：没有正文可推断，就只列 always 主库（不是「没跑」，是「无从推断」）
+        print("本入口无稿子，未做标签匹配")
+        chosen = []
+    print_checklist(idx, chosen)
     print("%-22s %-10s %-5s %-14s %s" % ("单元文件", "层", "条目", "applies_if", "说明"))
     print("-" * 100)
     total = 0
     n_units = 0
-    units = merge_cond_tags(all_units(), tags)
+    units = merge_cond_tags(all_units(), chosen)
     for d in units:
         if d.get("layer") in ("format", "syntax"):
             continue
@@ -1365,30 +1730,64 @@ def cmd_units(args):
 
 
 def cmd_tags(args):
-    """`judge tags`：按轴列出 _cond/ 的标签与条数，并给主库数、全选合计。"""
+    """`judge tags`：编号清单（固定编号）+ 主库数 + 全选合计。"""
     try:
         dirs = units_dirs()
     except SystemExit:
         return 2
+    idx = cond_index(dirs)
     print("========== 条件标签（_cond/）==========")
-    n_cond = 0
-    for d in dirs:
-        for grp in rl.cond_axes(d):
-            print("[%s]" % grp["axis"])
-            for u in grp["units"]:
-                n_cond += u["count"]
-                print("  %-18s 条件 %-12s %3d 条" % (u["unit"], u["条件"] or "—", u["count"]))
-    try:
-        n_base = len(rl.load(rl.spec_text(getattr(args, "ruleset", None)))[0])
-        n_all = len(rl.load(rl.spec_text(getattr(args, "ruleset", None)), tags="all")[0])
-    except rl.RulesetError as e:
-        print("【参数错】%s" % e)
-        return 2
+    for r in idx:
+        print("%2d  %s 条件 %-12s %3d 条"
+              % (r["n"], _ljust_dw(r["axis"] + "/" + r["unit"], 26), r["cond"] or "—", r["count"]))
+    n_base = base_count()
+    n_all = count_with([r["unit"] for r in idx])
+    n_cond = sum(r["count"] for r in idx)
     print("-" * 60)
-    print("主库（always，默认加载）%d 条" % n_base)
+    print("主库（always，恒跑）%d 条" % n_base)
     print("条件条合计 %d 条（默认不加载）" % n_cond)
-    print("全选（--tags all）%d 条" % n_all)
+    print("全选（--tags %s）%d 条" % (",".join(str(r["n"]) for r in idx), n_all))
     return 0
+
+
+def cmd_plan(args):
+    """`judge plan`：按稿子推断标签，打印勾选清单与条数；不调模型、不写结果。
+
+    与真跑同一套解析（parse_tags → infer_tags → checklist），所以这里看到 164 条，
+    `judge unit --all` 就并 164 条。用来在花钱之前把勾选核对一遍。
+    """
+    if not os.path.exists(args.file):
+        print("找不到文件：%s" % args.file)
+        return 2
+    raw = io.open(args.file, encoding="utf-8").read()
+    idx = cond_index()
+    try:
+        chosen = parse_tags(getattr(args, "tags", ""), idx)
+    except TagError as e:
+        print("【参数错】%s" % e)
+        for line in tag_index_text(idx):
+            print(line)
+        return 2
+
+    declared = []
+    inferred = None
+    if chosen is None:
+        chosen, why, warns = infer_tags(raw, idx)
+        inferred = why
+        decl, decl_why = parse_declaration(raw, idx)
+        declared = [decl_why[k] for k in sorted(decl_why)]
+        for w in warns:
+            print(w, file=sys.stderr)
+        if declared:
+            print("稿内声明：%s（声明优先于正文正则）" % "、".join(declared))
+    total = print_checklist(idx, chosen, inferred=inferred, total=count_with(chosen))
+
+    items, _meta = rl.load(rl.spec_text(None), tags=list(chosen))
+    ids = sorted(i["id"] for i in items)
+    sha = hashlib.sha256("\n".join(ids).encode("utf-8")).hexdigest()
+    print("判据 id 集合：%d 条  SHA256 %s" % (len(ids), sha))
+    print("（本命令不调模型；要真跑：judge unit --file %s --all）" % os.path.basename(args.file))
+    return 0 if total else 2
 
 
 def parse_pass_map(s):
@@ -1487,7 +1886,23 @@ def merge_passes(items, parsed_list, pass_valid=None):
 def cmd_run_unit(args):
     raw0 = io.open(args.file, encoding="utf-8").read()
     feats = detect_features(raw0)
-    _units = merge_cond_tags(all_units(), getattr(args, "tags", "") or "")
+    # 条件标签：--tags 显式 → 三种写法解析；不传 → 按稿子自动推断（always 恒跑，标签只追加）
+    idx = cond_index()
+    try:
+        chosen = parse_tags(getattr(args, "tags", ""), idx)
+    except TagError as e:
+        print("【参数错】%s" % e)
+        for line in tag_index_text(idx):
+            print(line)
+        return 2
+    inferred = None
+    if chosen is None:
+        chosen, why, warns = infer_tags(raw0, idx)
+        inferred = why
+        for w in warns:
+            print(w, file=sys.stderr)
+    print_checklist(idx, chosen, inferred=inferred, total=count_with(chosen))
+    _units = merge_cond_tags(all_units(), chosen)
     if args.all:
         units = _units
         targets = []
@@ -1902,15 +2317,24 @@ def main():
     # ── 单元模式（推荐）──────────────────────────────────────────
     p = sub.add_parser("units", help="列出所有判定单元（层/方向/条目数/适用条件）")
     p.add_argument("--reasoning", default="", help="按包覆盖推理档位，如 B=high,C=medium")
-    p.add_argument("--tags", default="", help="并入 _cond/ 条件条：逗号分隔标签名，或 all（缺省不加载）")
+    p.add_argument("--tags", default="",
+                   help="条件标签：编号 1,6 / 轴-值 画风域/toon_shaded / 简名 toon_shaded；none=只要主库。本入口不读稿，不传=只列主库；all 被拒")
     p.add_argument("--ruleset", default=None,
                    help="规则集名/路径（如 rulesets/v0.1_antidestroy、v0.1_antidestroy 或绝对路径；默认 rulesets/v0.1_antidestroy，也可用 PROMPTGATE_RULESET）")
     p.set_defaults(func=cmd_units)
 
-    p = sub.add_parser("tags", help="列出 _cond/ 条件标签（按轴/条数/主库数/全选合计）")
+    p = sub.add_parser("tags", help="列出 _cond/ 条件标签（固定编号/条数/主库数/全选合计）")
     p.add_argument("--ruleset", default=None,
                    help="规则集名/路径（默认 rulesets/v0.1_antidestroy，也可用 PROMPTGATE_RULESET）")
     p.set_defaults(func=cmd_tags)
+
+    p = sub.add_parser("plan", help="试算：按稿子推断条件标签，打印勾选清单与条数（不调模型）")
+    p.add_argument("--file", required=True)
+    p.add_argument("--tags", default="",
+                   help="条件标签：编号 1,6 / 轴-值 / 简名，可混写；none=只要主库；不传=按稿子自动推断；all 被拒")
+    p.add_argument("--ruleset", default=None,
+                   help="规则集名/路径（默认走 META 的 default 集，也可用 PROMPTGATE_RULESET）")
+    p.set_defaults(func=cmd_plan)
 
     p = sub.add_parser("unit", help="跑一个判定单元，或 --all 跑全部适用单元")
     p.add_argument("--file", required=True)
@@ -1926,7 +2350,8 @@ def main():
     p.add_argument("--upstream-file", default="", help="上游层已定上下文文件（辅助判断，可选）")
     p.add_argument("--source-file", default="", help="作者原话/原始信息文件（素材真值，只作判据参考）")
     p.add_argument("--reasoning", default="", help="按包覆盖推理档位，如 B=high,C=medium")
-    p.add_argument("--tags", default="", help="并入 _cond/ 条件条：逗号分隔标签名，或 all（缺省不加载）")
+    p.add_argument("--tags", default="",
+                   help="条件标签：编号 1,6 / 轴-值 / 简名，可混写；none=只要主库；不传=按稿子自动推断；all 被拒")
     p.add_argument("--ruleset", default=None,
                    help="规则集名/路径（如 rulesets/v0.1_antidestroy、v0.1_antidestroy 或绝对路径；默认 rulesets/v0.1_antidestroy，也可用 PROMPTGATE_RULESET）")
     p.set_defaults(func=cmd_run_unit)
