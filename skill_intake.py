@@ -86,11 +86,14 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 from ruleset_loader import (  # noqa: E402 —— 必须在 ROOT 定义之后
     APPLIES_VALUES,
+    COND_ORDER,
     RulesetError,
     RulesetNotFound,
+    cond_files as ruleset_cond_files,
     default_set as ruleset_default_set,
     list_sets as ruleset_list_sets,
     load as load_ruleset_items,
+    read_doc as ruleset_read_doc,
 )
 
 # 操作信号词：只提示「这节可能在讲人怎么动手」，不构成结论
@@ -1764,6 +1767,8 @@ def lint_ruleset(rs_dir, only=None):
         die_bad_arg("规则集里没有活判据：%s" % rel(rs_dir))
 
     rows, n_drift_cite, drift_items = [], 0, 0
+    _cond_axes = cond_axis_dirs(rs_dir)
+    _new_tags = []
     for it in items:
         src = (it.get("source") or "").strip()
         cites, _note = scan_source(src) if src else ([], "")
@@ -1781,18 +1786,39 @@ def lint_ruleset(rs_dir, only=None):
         g6 = (not _cond) or _cond in APPLIES_VALUES
         why6 = "" if g6 else ("applies_if 不在合法集合：%s（可用：%s）"
                               % (_cond, "/".join(APPLIES_VALUES)))
+        # 标签（tag）：非空时校验「轴目录存在 + 值文件存在」；命中历史标签表（COND_ORDER）
+        # 之外的新建值给提示行。tag 是条目字段，与 applies_if 同属“条件”维度。
+        _tag = str(it.get("tag") or "").strip()
+        g7, why7, _new_tag = True, "", ""
+        if _tag:
+            if "/" not in _tag:
+                g7, why7 = False, "tag 写法不合：%r（须 `轴/值`）" % _tag
+            else:
+                _ax, _val = [p.strip() for p in _tag.split("/", 1)]
+                if not _ax or not _val:
+                    g7, why7 = False, "tag 写法不合：%r（须 `轴/值`）" % _tag
+                elif _ax not in _cond_axes:
+                    g7, why7 = False, ("tag 轴不存在：%s（可用轴：%s；轴只能人工建目录新增）"
+                                       % (_ax, "／".join(_cond_axes) or "无"))
+                elif not os.path.isfile(os.path.join(rs_dir, "_cond", _ax, _val + ".yaml")):
+                    g7, why7 = False, "tag 值文件不存在：_cond/%s/%s.yaml" % (_ax, _val)
+                elif _val not in (COND_ORDER.get(_ax) or ()):
+                    _new_tag = "%s/%s" % (_ax, _val)
+                    if _new_tag not in _new_tags:
+                        _new_tags.append(_new_tag)
         d = len([c for c in cites if c["status"] == "drift"])
         n_drift_cite += d
         if d:
             drift_items += 1
-        issues = [x for x in (why1, why3, why4, why5, why6) if x]
+        issues = [x for x in (why1, why3, why4, why5, why6, why7) if x]
         rows.append({
             "item": it, "id": it["id"], "layer": it.get("layer", ""),
             "name": it.get("name", ""), "cites": cites, "d": d,
-            "g1": g1, "g3": g3, "g4": g4, "g5": g5, "g6": g6, "g5kind": g5kind,
-            "g4kind": g4kind, "issues": issues,
+            "g1": g1, "g3": g3, "g4": g4, "g5": g5, "g6": g6, "g7": g7,
+            "g5kind": g5kind, "g4kind": g4kind, "issues": issues,
+            "new_tag": _new_tag,
             "reasons": {"门槛1": why1, "门槛3": why3, "门槛4": why4, "门槛5": why5,
-                        "条件": why6},
+                        "条件": why6, "标签": why7},
         })
 
     def layer_of(r):
@@ -1820,7 +1846,7 @@ def lint_ruleset(rs_dir, only=None):
 
     # ── 分两段：本次待写入（--only 指定）／历史欠账（不阻写入）
     def _is_fail(r):
-        return not (r["g1"] and r["g3"] and r["g4"] and r["g5"] and r["g6"])
+        return not (r["g1"] and r["g3"] and r["g4"] and r["g5"] and r["g6"] and r["g7"])
 
     def _dump_fail_lines(rws):
         fs = [r for r in rws if _is_fail(r)]
@@ -1828,7 +1854,7 @@ def lint_ruleset(rs_dir, only=None):
             out("  （全过）")
             return
         for r in fs:
-            for label in ("门槛1", "门槛3", "门槛4", "门槛5", "条件"):
+            for label in ("门槛1", "门槛3", "门槛4", "门槛5", "条件", "标签"):
                 why = (r.get("reasons") or {}).get(label) or ""
                 if why:
                     out("  %s · %s · %s" % (r["id"], label, why))
@@ -1862,10 +1888,11 @@ def lint_ruleset(rs_dir, only=None):
     g4f = [r for r in hist_rows if not r["g4"]]
     g5f = [r for r in hist_rows if not r["g5"]]
     g6f = [r for r in hist_rows if not r["g6"]]
+    g7f = [r for r in hist_rows if not r["g7"]]
     miss_hint = [r for r in g5f if r["g5kind"] == "漏填"]
     empty_hint = [r for r in g5f if r["g5kind"] == "空话"]
-    out("  历史 %d 条：门槛1 不过 %d 条 · 门槛3 不过 %d 条 · 门槛4 不过 %d 条 · 门槛5 不过 %d 条 · 条件 不过 %d 条"
-        % (len(hist_rows), len(g1f), len(g3f), len(g4f), len(g5f), len(g6f)))
+    out("  历史 %d 条：门槛1 不过 %d 条 · 门槛3 不过 %d 条 · 门槛4 不过 %d 条 · 门槛5 不过 %d 条 · 条件 不过 %d 条 · 标签 不过 %d 条"
+        % (len(hist_rows), len(g1f), len(g3f), len(g4f), len(g5f), len(g6f), len(g7f)))
     out("")
 
     if not hist_fails:
@@ -1920,12 +1947,24 @@ def lint_ruleset(rs_dir, only=None):
             out("    %-22s %s" % (r["id"], (r.get("reasons") or {}).get("条件", "")))
         out("")
 
+    if g7f:
+        out("  标签 tag 不合格（%d 条）—— tag 须为「轴/值」，轴限 _cond/ 下现存的轴，值须有对应 yaml 文件"
+            % len(g7f))
+        for r in g7f:
+            out("    %-22s %s" % (r["id"], (r.get("reasons") or {}).get("标签", "")))
+        out("")
+
+    if _new_tags:
+        out("  新建标签（无历史条数）：%s —— 值不在历史标签表（COND_ORDER），属新建；"
+            "apply 新建须带 tag_reason、同批 ≤3 个" % "、".join(_new_tags))
+        out("")
+
     # ── 统计（全集）
-    out("总 %d 条：门槛1 不过 %d 条 · 门槛3 不过 %d 条 · 门槛4 不过 %d 条 · 门槛5 不过 %d 条 · 条件 不过 %d 条"
+    out("总 %d 条：门槛1 不过 %d 条 · 门槛3 不过 %d 条 · 门槛4 不过 %d 条 · 门槛5 不过 %d 条 · 条件 不过 %d 条 · 标签 不过 %d 条"
         % (len(rows),
            len([r for r in rows if not r["g1"]]), len([r for r in rows if not r["g3"]]),
            len([r for r in rows if not r["g4"]]), len([r for r in rows if not r["g5"]]),
-           len([r for r in rows if not r["g6"]])))
+           len([r for r in rows if not r["g6"]]), len([r for r in rows if not r["g7"]])))
     ok_n = len(rows) - len([r for r in rows if _is_fail(r)])
     if only:
         if scope_fails:
@@ -1965,7 +2004,7 @@ def lint_ruleset(rs_dir, only=None):
 APPLY_LAYERS = ["L1", "L2", "L3", "L4", "L5", "L6", "L8"]
 APPLY_REQUIRED = ("id", "name", "layer", "source", "ask", "fail_hint")
 APPLY_KEEP = ("id", "scope", "name", "source", "ask", "fail_hint", "verify", "spec",
-              "applies_if")
+              "applies_if", "tag")
 APPLY_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 APPLY_ASK_MIN = 15
 APPLY_ASK_MARK = re.compile(r"[？?]|是否|有没有|能不能|多少|几")
@@ -2214,6 +2253,55 @@ def count_live(rs_dir):
     return len(live)
 
 
+def cond_axis_dirs(rs_dir):
+    """`_cond/` 下现存的轴目录名（轴只能由人工建目录新增，脚本不建轴）。"""
+    base = os.path.join(rs_dir, "_cond")
+    if not os.path.isdir(base):
+        return []
+    return sorted(d for d in os.listdir(base)
+                  if os.path.isdir(os.path.join(base, d)) and not d.startswith("."))
+
+
+def collect_cond_ids(rs_dir):
+    """`_cond/**` 现有条目 id 集合（撞名校验用，与 L* 分开统计）。"""
+    ids = set()
+    for f in ruleset_cond_files(rs_dir):
+        for it in (ruleset_read_doc(f).get("items") or []):
+            if isinstance(it, dict) and it.get("id"):
+                ids.add(str(it["id"]).strip())
+    return ids
+
+
+def dump_cond_item(item, layer_text):
+    """条件条 → yaml 块：保留条目自己的 layer（_cond 文件层是「条件」，归包靠条目自带 layer）。"""
+    d = {"id": item["id"]}
+    if layer_text:
+        d["layer"] = layer_text
+    for k in APPLY_KEEP:
+        if k == "id":
+            continue
+        if k in item and item[k] is not None and item[k] != "":
+            d[k] = item[k]
+    return yaml.safe_dump([d], allow_unicode=True, sort_keys=False,
+                          width=100, default_flow_style=False)
+
+
+def append_cond_block(original, block):
+    """把 block 追加到 `_cond/<轴>/<值>.yaml` 的 items 末尾（沿用原换行）。
+
+    `items: []` 是行内空序列，后面接 `- id:` 会变成非法 yaml（flow 后接块序列）——
+    先把 `items: []` 改成 `items:`，再在文件末尾追加条目块。
+    """
+    nl = "\r\n" if "\r\n" in original else "\n"
+    lines = original.splitlines()
+    for i, ln in enumerate(lines):
+        if re.fullmatch(r"\s*items:\s*\[\]\s*", ln):
+            lines[i] = re.sub(r"\[\]\s*$", "", ln).rstrip()
+            break
+    blk = block.replace("\r\n", "\n").splitlines()
+    return nl.join(lines + blk) + nl
+
+
 VERDICT_ACCEPT = "收"
 
 
@@ -2259,6 +2347,40 @@ def load_verdict(path):
             print("【页脚不符】页脚 %d/%d，表格 %d/%d；以表格为准" % (fx, fy, n_acc, n_rej))
         break
     return out_map, order
+
+
+def load_tag_plan(path):
+    """读 t05 产物表（`| # | id | 来源技能 | 落位 | tag_reason | reason |`）→ {id: {tag, tag_reason}}。
+
+    落位 = `always` → tag ''（进 L*）；其余按 `轴/值` 取。每条必须有一个落位，
+    表缺 `id`/`落位` 列或无数据行 → 参数错 exit 2。apply 只认这份落位，不读条目自带 tag。
+    """
+    if not os.path.isfile(path):
+        die_bad_arg("t05 产物不存在：%s（apply --tag-plan 需要它）" % path)
+    lines = read_lines(path)
+    t = find_table(parse_tables(lines), ["id", "落位"])
+    if not t:
+        die_bad_arg("%s 里找不到含「id」「落位」的表（t05 产物格式）" % rel(path))
+    assert t is not None
+    ci, cp, cr = col(t, "id"), col(t, "落位"), col(t, "tag_reason")
+    plan, order = {}, []
+    for _ln, cells in t["rows"]:
+        if len(cells) <= max(ci, cp):
+            continue
+        ident = cells[ci].strip().strip("`").strip()
+        if not ident or ident == "id":
+            continue
+        place = cells[cp].strip().strip("`").strip()
+        reason = cells[cr].strip() if 0 <= cr < len(cells) else ""
+        if reason in ("—", "-", "— ", "无", "（空）", "空"):
+            reason = ""                # 表里的占位符不是 reason
+        tag = "" if place.lower() in ("always", "", "—", "-", "（空）", "无") else place
+        if ident not in plan:
+            order.append(ident)
+        plan[ident] = {"tag": tag, "tag_reason": reason}
+    if not plan:
+        die_bad_arg("%s 的 t05 表没有数据行" % rel(path))
+    return plan
 
 
 def apply_write_gate(frag, live_ids):
@@ -2331,22 +2453,78 @@ def cmd_apply(a):
     rs_dir = resolve_ruleset_dir(a.ruleset)
     layer_files = layer_files_dict(rs_dir)
     live_ids, retired_ids = collect_ids(rs_dir)
-    used = set(live_ids) | set(retired_ids)
+    cond_axes = cond_axis_dirs(rs_dir)          # 轴＝_cond/ 下现存的目录；脚本不建轴
+    cond_ids = collect_cond_ids(rs_dir)
+    used = set(live_ids) | set(retired_ids) | cond_ids
 
     if not frag:
         print("【片段为空】%s 里没有条目" % rel(a.fragment))
         return 9
 
     # ── 写前自检（只卡本次将写入的条）：门槛1/3/4/5 + 目标集重复 id
-    #    任一条不过 → exit 7 拒写，逐条打印 `id · 门槛N · 原因`；全过才往下走。
-    gate_fails = apply_write_gate(frag, live_ids)
+    #    条件条与 always 条同过这道闸（L* 与 _cond 的 id 一起查撞库）。
+    gate_fails = apply_write_gate(frag, list(live_ids) + sorted(cond_ids))
     if gate_fails:
         print("\n== 写前自检（本次 %d 条）==" % len(frag))
         print("【写前自检不过】%d 处，拒绝写入（exit 7）" % len(gate_fails))
         for ident, label, why in gate_fails:
             print("  %s · %s · %s" % (ident, label, why))
         return 7
-    print("写前自检：本次 %d 条全过门槛1/3/4/5（目标集无重名）。" % len(frag))
+    print("写前自检：本次 %d 条全过门槛1/3/4/5（L* 与 _cond 均无重名）。" % len(frag))
+
+    # ── 标签落位（读 t05 产物，不读条目自带 tag）：always → L*；`轴/值` → _cond。
+    #    轴必须是 _cond/ 下现存六个目录之一（脚本不得建轴）；新建值必须给 tag_reason；同批 ≤3。
+    tag_plan = None
+    if getattr(a, "tag_plan", None):
+        tag_plan = load_tag_plan(a.tag_plan)
+    else:
+        print("【未给 --tag-plan】本次全部按 always 落 L*（不读条目自带 tag）。")
+    tag_info, new_tags, tag_probs = {}, {}, []
+    for n, it in enumerate(frag, 1):
+        if not isinstance(it, dict):
+            continue
+        ident = str(it.get("id") or "").strip() or "#%d" % n
+        raw_layer = str(it.get("layer") or "").strip()
+        if tag_plan is None:
+            tag, reason = "", ""
+        else:
+            hit = tag_plan.get(ident)
+            if hit is None:
+                tag_probs.append((ident, "t05 产物未给该条落位（每条须一个落位：always 或 轴/值）"))
+                continue
+            tag, reason = hit["tag"], hit["tag_reason"]
+        tag_info[n] = {"tag": tag, "reason": reason, "raw_layer": raw_layer}
+        if not tag:
+            continue
+        if "/" not in tag:
+            tag_probs.append((ident, "落位写法不合：%r（须 `always` 或 `轴/值`）" % tag))
+            continue
+        axis, value = [p.strip() for p in tag.split("/", 1)]
+        if not axis or not value:
+            tag_probs.append((ident, "落位写法不合：%r（须 `轴/值`）" % tag))
+            continue
+        if axis not in cond_axes:
+            tag_probs.append((ident, "轴不存在：%s（可用轴：%s；轴只能人工建目录新增，"
+                                     "脚本不得建轴）" % (axis, "／".join(cond_axes) or "无")))
+            continue
+        target = os.path.join(rs_dir, "_cond", axis, value + ".yaml")
+        if not os.path.isfile(target):
+            if not reason:
+                tag_probs.append((ident, "新建标签 %s 必须给 tag_reason（为何现有标签不适合）" % tag))
+                continue
+            new_tags.setdefault(tag, reason)
+    if len(new_tags) > 3:
+        tag_probs.append(("—", "同批新建标签 %d 个，超过 3 个上限：%s"
+                          % (len(new_tags), "、".join(sorted(new_tags)))))
+    if tag_probs:
+        print("\n【标签落位不过】%d 处，拒绝写入（exit 7）" % len(tag_probs))
+        for ident, why in tag_probs:
+            print("  %s · %s" % (ident, why))
+        return 7
+    n_tagged = sum(1 for v in tag_info.values() if v["tag"])
+    print("标签落位：t05 %d 条（always %d ／ 条件 %d）；新建值 %d 个%s"
+          % (len(tag_info), len(tag_info) - n_tagged, n_tagged, len(new_tags),
+             ("（%s）" % "、".join(sorted(new_tags))) if new_tags else ""))
 
     # id 撞名：先按片段里出现的 id 排改名（与目标集现有含退役、片内重复都算），
     # 再逐条校验——这样即使某条还有别的错，改名前后也会照样列出来，不因报错被吞掉。
@@ -2402,10 +2580,18 @@ def cmd_apply(a):
                 print("    ✗ %s" % p)
         return 9
 
-    # 按层分组，保持片段内顺序
-    groups = {}
+    # 分两组，保持片段内顺序：tag 空 → L*/（原逻辑）；tag 非空 → _cond/轴/值.yaml
+    groups, tag_groups = {}, {}
     for _n, item in clean:
-        groups.setdefault(item["layer"], []).append(item)
+        info = tag_info.get(_n, {})
+        tag = info.get("tag", "")
+        item.pop("tag", None)            # 不再信任条目自带 tag，落位只认 t05
+        if tag:
+            axis, value = [p.strip() for p in tag.split("/", 1)]
+            item["tag"] = tag            # 落进 _cond 时带上，供 loader/lint 复核
+            tag_groups.setdefault((axis, value), []).append((item, info.get("raw_layer", "")))
+        else:
+            groups.setdefault(item["layer"], []).append(item)
 
     plans = []
     for lk in APPLY_LAYERS:
@@ -2437,6 +2623,28 @@ def cmd_apply(a):
             return 9
         plans.append((lk, path, block, text, idx + 1, where, len(got)))
 
+    # 条件条：落到 _cond/<轴>/<值>.yaml；值不存在＝新建（头字段补齐），否则追加到 items 末尾
+    cond_plans = []
+    for (axis, value), pairs in tag_groups.items():
+        path = os.path.join(rs_dir, "_cond", axis, value + ".yaml")
+        is_new = not os.path.isfile(path)
+        block = "".join(dump_cond_item(it, raw_layer) for it, raw_layer in pairs)
+        if is_new:
+            header = "unit: %s\naxis: %s\n条件: %s\nlayer: 条件\nitems:\n" % (value, axis, value)
+            text = header + block
+        else:
+            text = append_cond_block(read_text_raw(path), block)
+        try:
+            got = [x.get("id") for x in ((yaml.safe_load(text) or {}).get("items") or [])]
+        except Exception as e:
+            print("【内部错】%s 插入后 yaml 不能解析：%s" % (rel(path), e))
+            return 9
+        missing = [it["id"] for it, _rl in pairs if it["id"] not in got]
+        if missing:
+            print("【内部错】%s 插入后 items 里找不到：%s" % (rel(path), "、".join(missing)))
+            return 9
+        cond_plans.append((axis, value, path, block, text, is_new, len(got)))
+
     verb = "干跑（不落盘）" if a.dry_run else "实写"
     print("\n== apply %s ==" % verb)
     for lk, path, block, _text, lineno, where, total in plans:
@@ -2444,27 +2652,48 @@ def cmd_apply(a):
               (lk, rel(path), where, lineno, total))
         print(block.rstrip("\n"))
 
+    for axis, value, path, block, _text, is_new, total in cond_plans:
+        print("\n--- 条件 %s/%s%s  %s；插入后 items %d 条 ---" %
+              (axis, value, "（新建）" if is_new else "", rel(path), total))
+        print(block.rstrip("\n"))
+    if new_tags:
+        print("\n新建标签清单：轴/值 · 条件 · reason")
+        for tag in sorted(new_tags):
+            axis, value = [p.strip() for p in tag.split("/", 1)]
+            print("  %s · 条件 %s · %s" % (tag, value, new_tags[tag]))
+
     if a.dry_run:
         print("\n[干跑] 未修改任何文件；确认无误后去掉 --dry-run 落盘。")
         return 0
 
-    # 实写：备份 → 插入 → build_packs → selfcheck；任一失败回滚
+    # 实写：备份 → 插入 → build_packs → selfcheck；任一失败回滚（新建文件在回滚时删除）
     ts = time.strftime("%Y%m%d_%H%M%S")
-    backups = []
-    for lk, path, _block, text, _ln, _w, _t in plans:
-        suffix = "" if len(plans) == 1 else "_%s" % lk
-        bak = os.path.join(OUT_DIR, "_apply_bak_%s%s.yaml" % (ts, suffix))
-        os.makedirs(OUT_DIR, exist_ok=True)
-        shutil.copyfile(path, bak)
-        backups.append((path, bak))
+    os.makedirs(OUT_DIR, exist_ok=True)
+    backups, created = [], []
+    all_plans = [(p, t) for (_lk, p, _b, t, _l, _w, _n) in plans]
+    all_plans += [(p, t) for (_a, _v, p, _b, t, _isnew, _n) in cond_plans]
+    for i, (path, text) in enumerate(all_plans, 1):
+        if os.path.isfile(path):
+            bak = os.path.join(OUT_DIR, "_apply_bak_%s_%02d_%s.yaml"
+                               % (ts, i, os.path.splitext(os.path.basename(path))[0]))
+            shutil.copyfile(path, bak)
+            backups.append((path, bak))
+        else:
+            created.append(path)
         with open(path, "w", encoding="utf-8", newline="") as f:
             f.write(text)
-    print("\n备份：%s" % "、".join(rel(b) for _p, b in backups))
+    print("\n备份：%s" % ("、".join(rel(b) for _p, b in backups) or "（全部为新建文件，无旧备份）"))
+    if created:
+        print("新建文件：%s" % "、".join(rel(p) for p in created))
 
     def rollback(reason, code):
         for path, bak in backups:
             shutil.copyfile(bak, path)
-        print("\n【失败】%s —— 已从备份回滚 %d 个层文件" % (reason, len(backups)))
+        for path in created:
+            if os.path.isfile(path):
+                os.remove(path)
+        print("\n【失败】%s —— 已回滚 %d 个文件、删除 %d 个新建文件"
+              % (reason, len(backups), len(created)))
         rc = subprocess.run([sys.executable, "build_packs.py", "--ruleset", rs_dir],
                             cwd=ROOT, capture_output=True, text=True,
                             encoding="utf-8", errors="replace")
@@ -2493,11 +2722,18 @@ def cmd_apply(a):
         return rollback("selfcheck 未通过", 10)
 
     per_layer = {lk: len(v) for lk, v in groups.items()}
+    per_tag = {"%s/%s" % k: len(v) for k, v in tag_groups.items()}
     print("\n== 完成 ==")
-    print("写入 %d 条：%s" % (len(clean),
-                             " / ".join("%s %d 条" % (k, per_layer[k])
-                                        for k in APPLY_LAYERS if k in per_layer)))
-    print("新总数：%d 条（原 %d）" % (count_live(rs_dir), len(live_ids)))
+    msg = " / ".join("%s %d 条" % (k, per_layer[k])
+                     for k in APPLY_LAYERS if k in per_layer)
+    if per_tag:
+        msg += ("  ／  " if msg else "") + " / ".join(
+            "%s %d 条" % (k, v) for k, v in per_tag.items())
+    print("写入 %d 条（L* %d ／ _cond %d）：%s"
+          % (len(clean), sum(per_layer.values()), sum(per_tag.values()), msg or "—"))
+    if new_tags:
+        print("新建标签 %d 个：%s" % (len(new_tags), "、".join(sorted(new_tags))))
+    print("新总数：L* %d 条（原 %d）" % (count_live(rs_dir), len(live_ids)))
     print("build_packs exit=%d，selfcheck exit=%d" % (bp.returncode, sc.returncode))
     return 0
 
@@ -3901,6 +4137,9 @@ def main():
                    help="t04 复核表：只写入结论为「收」的条款；不收的逐条列出、不写入"
                         "（全不收 exit 9）。不给则照旧入库并打【未复核】警告")
     p.set_defaults(fn=cmd_apply)
+    p.add_argument("--tag-plan", dest="tag_plan", default=None, metavar="t05产物md",
+                   help="t05 标签判定产物：按 id 读落位（always／轴/值）落 L*/ 或 _cond/；"
+                        "不读条目自带 tag 字段。缺省＝全部 always 落 L*")
 
     p = sub.add_parser(
         "ai",

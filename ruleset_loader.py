@@ -53,7 +53,7 @@ FALLBACK_DEFAULT = os.path.join("rulesets", "v0.1_antidestroy")
 # 条目里会被搬进 dict 的字段。
 # `applies_if` 必须在这里：它决定条目在什么条件下才判，loader 若吞掉它，下游
 # should_run 只能看到 None、一律当 always 跑——条件条会静默全跑（这就是「吞字段」）。
-ITEM_KEYS = ("name", "ask", "source", "fail_hint", "spec", "applies_if")
+ITEM_KEYS = ("name", "ask", "source", "fail_hint", "spec", "applies_if", "tag")
 # 判「同 id 是否同内容」时不参与比较的字段：它们只说明条目从哪来
 NON_CONTENT_KEYS = ("file", "_file", "_from")
 
@@ -411,11 +411,17 @@ def item_layer_map(dirs):
 # ---------------------------------------------------------------- 条件轴树（_cond/）
 
 def cond_files(rs_dir):
-    """`_cond/**/*.yaml` 条件单元文件（按路径排序；跳过 `.` 开头的段）。"""
+    """`_cond/**/*.yaml` 条件单元文件（按路径排序；跳过 `.` 开头的目录段与 `_`/`.` 开头的文件名）。
+
+    文件名以 `_` 开头的是 `_cond/` 里的**元数据**（如 `_来源归属.yaml` 技能→默认标签表），
+    不进标签库、不占编号、不当条件单元读——它与 `_cond/` 目录本身以 `_` 开头不是一回事。
+    """
     out = []
     for f in sorted(glob.glob(os.path.join(rs_dir, COND_DIR, "**", "*.yaml"), recursive=True)):
-        segs = os.path.relpath(f, rs_dir).replace("\\", "/").split("/")[:-1]
-        if any(s.startswith(".") for s in segs):
+        segs = os.path.relpath(f, rs_dir).replace("\\", "/").split("/")
+        if any(s.startswith(".") for s in segs[:-1]):
+            continue
+        if segs[-1].startswith((".", "_")):
             continue
         out.append(f)
     return out
