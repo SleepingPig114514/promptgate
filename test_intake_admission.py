@@ -36,6 +36,8 @@ FIX = HERE / 'tests/fixtures/intake_admission'
 REQ_FIX = FIX / 'requests'
 FROZEN_V2 = FIX / 'frozen_v0.2'
 SET = 'rulesets/v0.2_promptwriting'
+# 旧集（0.1.0，86 条）2026-12-09 起归档：作为「不含新判据的旧库」用于授权边界测试
+OLD_RS = 'archive/rulesets/v0.1_antidestroy_20261209'
 STAGE_SKILLS = ('ksrsdv7', 'cinema-director')
 CLAUSES_NAME = 'camera_language_02_条款.yaml'
 TAGS_NAME = 'camera_language_05_标签_结果.md'
@@ -342,7 +344,7 @@ class IntakeAdmission(unittest.TestCase):
                          '--verdict', fx['reviews'][0], '--tag-plan', fx['tags'])
             self.assertEqual(p.returncode, 7, p.stdout)
             self.assertIn('整篇 t03', p.stdout)
-        p = self.intake('apply', fx['clauses'], '--ruleset', 'v0.1_antidestroy', '--dry-run',
+        p = self.intake('apply', fx['clauses'], '--ruleset', OLD_RS, '--dry-run',
                      '--verdict', fx['reviews'][0])
         self.assertNotIn('整篇 t03', p.stdout)
         self.assertIn('复核表：', p.stdout)
@@ -391,7 +393,7 @@ class IntakeAdmission(unittest.TestCase):
         p = self.apply(fx['reviews'], fx['t03'], flag, *opts, fx=fx, root=root)
         self.assertEqual(p.returncode, 0, p.stdout)
         self.assertEqual(groups(p.stdout, '可新增'), {'voice_footstep_gait'})
-        p = self.apply(fx['reviews'], fx['t03'], flag, *opts, fx=fx, root=root, rs='v0.1_antidestroy')
+        p = self.apply(fx['reviews'], fx['t03'], flag, *opts, fx=fx, root=root, rs=OLD_RS)
         self.assertEqual(p.returncode, 7, p.stdout)
         original = self.prepare_t03(directory / 'modern', fx=fx, root=root)
         p = self.apply(fx['reviews'], original, flag, *opts, fx=fx, root=root)

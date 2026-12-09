@@ -46,7 +46,7 @@ CANON = [x.strip() for x in DEFAULT_LAYERS.split(",")]
 
 # ── 规则集：CLI --ruleset > 环境变量 PROMPTGATE_RULESET > META 里 default: true 的集 ──
 # 本脚本只负责「点名 + 记账 + 逐层注入」；真正的扫描在 judge/pipeline（两处同一套解析规则）。
-FALLBACK_RULESET = "rulesets/v0.1_antidestroy"   # 只有读不到 META 时才用它
+FALLBACK_RULESET = None   # 不兜底旧集：读不到 META 的 default 就报错（旧集已归档，不参与默认）
 
 
 def _meta_default_ruleset():
@@ -59,8 +59,9 @@ def _meta_default_ruleset():
         import ruleset_loader as _rl
         rel = os.path.relpath(_rl.default_set(), HERE).replace("\\", "/")
         return rel
-    except Exception:
-        return FALLBACK_RULESET
+    except Exception as e:
+        print("【配置错】读不到默认规则集（rulesets/*/META.yaml 里没有 default: true，或 META 坏了）：%s" % e)
+        return None
 
 
 DEFAULT_RULESET = _meta_default_ruleset()
@@ -98,7 +99,12 @@ def available_rulesets():
 
 def resolve_ruleset(name=None):
     """规则集名/相对路径 → 绝对路径。先试 <HERE>/<名>，再试 <HERE>/rulesets/<名>；都没有 → exit 2。"""
-    nm = (name or os.environ.get("PROMPTGATE_RULESET") or DEFAULT_RULESET).strip() or DEFAULT_RULESET
+    nm = (name or os.environ.get("PROMPTGATE_RULESET") or DEFAULT_RULESET or "").strip()
+    if not nm:
+        avail = available_rulesets()
+        print("【配置错】没有可用的默认规则集（rulesets/*/META.yaml 里要有一个 default: true）。"
+              "现有：%s；或用 --ruleset 指定" % ("、".join(avail) if avail else "无"))
+        raise SystemExit(2)
     for cand in _ruleset_candidates(nm):
         if _looks_like_ruleset(cand):
             return os.path.abspath(cand)
@@ -109,7 +115,9 @@ def resolve_ruleset(name=None):
 
 def ruleset_label(name=None):
     """规则集的可读名（状态里记这个）：相对 HERE 的路径，如 rulesets/v0.1_antidestroy；认不出的原样记。"""
-    nm = (name or os.environ.get("PROMPTGATE_RULESET") or DEFAULT_RULESET).strip() or DEFAULT_RULESET
+    nm = (name or os.environ.get("PROMPTGATE_RULESET") or DEFAULT_RULESET or "").strip()
+    if not nm:
+        return "（未配置默认集）"
     for cand in _ruleset_candidates(nm):
         if _looks_like_ruleset(cand):
             rel = os.path.relpath(os.path.abspath(cand), HERE).replace("\\", "/")

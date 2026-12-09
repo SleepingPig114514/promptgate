@@ -587,7 +587,7 @@ _r_bad = subprocess.run([sys.executable, "pipeline.py", "--file", "_zt/fight.md"
                         encoding="utf-8", errors="replace")
 check("--ruleset 不存在 → exit 2 且列可用集",
       _r_bad.returncode == 2 and "【参数错】找不到规则集" in (_r_bad.stdout or "")
-      and "v0.1_antidestroy" in (_r_bad.stdout or ""), "exit %d" % _r_bad.returncode)
+      and os.path.basename(step_run.resolve_ruleset()).split("_")[0] in (_r_bad.stdout or ""), "exit %d" % _r_bad.returncode)
 
 # 11c 临时集：结构同默认集，只放 1 条 → --plan 判据数变小；验完删干净
 import shutil as _sh

@@ -42,12 +42,12 @@ LEDGER_PATH = os.path.join(HERE, "_run_ledger.json")
 # ── 规则集（判定单元目录）：CLI --ruleset > 环境变量 PROMPTGATE_RULESET > 默认集 ──
 # 解析、glob、读文件都只有一个实现：ruleset_loader.py（与 judge.py 同一入口），
 # 支持名/相对路径/绝对路径/`A+B` 叠加/includes。本文件只做「spec → 目录 → 单元元信息」。
-FALLBACK_RULESET = "rulesets/v0.1_antidestroy"   # 仅读不到 META 时兜底；真正默认集由 META 的 default: true 决定
+FALLBACK_RULESET = None   # 不兜底旧集：读不到 META 的 default 就报错（旧集已归档）
 RULESETS_DIR = os.path.join(HERE, "rulesets")
 
 
 def available_rulesets():
-    """可用的规则集（相对 HERE 的路径，如 rulesets/v0.1_antidestroy），报错时列给人看。"""
+    """可用的规则集（相对 HERE 的路径，如 rulesets/<集名>），报错时列给人看。"""
     return [os.path.relpath(os.path.join(RULESETS_DIR, n), HERE).replace("\\", "/")
             for n in rl.available_sets()]
 
@@ -1329,7 +1329,7 @@ def main():
     ap.add_argument("--reasoning", default="",
                     help="按包覆盖推理档位，如 B=high,C=medium（低于 PROMPTGATE_REASONING，高于 PACK_REASONING）")
     ap.add_argument("--ruleset", default=None,
-                    help="规则集名/路径（如 rulesets/v0.1_antidestroy、v0.1_antidestroy 或绝对路径；默认 rulesets/v0.1_antidestroy，也可用 PROMPTGATE_RULESET）")
+                    help="规则集名/路径（如 rulesets/v0.2_promptwriting、v0.2_promptwriting 或绝对路径；默认取 META 的 default: true，也可用 PROMPTGATE_RULESET）")
     ap.add_argument("--source-file", default="", help="作者原话/原始信息文件（素材真值，只作判据参考，不当稿子检查）")
     ap.add_argument("--seg", type=int, help="只跑第 N 段（1 起）")
     ap.add_argument("--whole", action="store_true",

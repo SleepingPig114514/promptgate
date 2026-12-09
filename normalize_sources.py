@@ -32,7 +32,7 @@ import yaml
 import ruleset_loader as rl
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-FALLBACK_RULESET = "rulesets/v0.1_antidestroy"   # 仅读不到 META 时兜底
+FALLBACK_RULESET = None   # 不兜底旧集：读不到 META 的 default 就报错，见 ruleset_loader.default_set()
 
 # source 命中这些词 = 出处本来就不在技能里（用户准则 / 实测经验 / 明确写了无原文），
 # 本来就不该有行号 → 例外，不是缺陷，不进「补不上」。

@@ -48,7 +48,9 @@ import yaml
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 RULESETS_DIR = os.path.join(ROOT, "rulesets")
-FALLBACK_DEFAULT = os.path.join("rulesets", "v0.1_antidestroy")
+# 不设兜底集：读不到 default 就报错。兜底到某个具名集会变成「第二真相源」——
+# 旧集归档后兜底只会指向不存在的目录，META 写坏时还会悄悄跑旧判据（2026-12-09 起如此）。
+FALLBACK_DEFAULT = None
 
 # 条目里会被搬进 dict 的字段。
 # `applies_if` 必须在这里：它决定条目在什么条件下才判，loader 若吞掉它，下游
@@ -152,7 +154,7 @@ def _looks_like_set(rs_dir):
 # ---------------------------------------------------------------- find_ruleset
 
 def find_ruleset(name_or_path):
-    """`v0.1_antidestroy` / `rulesets/v0.1_antidestroy` / 绝对路径 → 目录绝对路径。
+    """`<集名>` / `rulesets/<集名>` / 绝对路径 → 目录绝对路径。
 
     找不到 → RulesetNotFound，消息里列可用集名。
     """
@@ -311,15 +313,16 @@ def spec_text(spec=None):
     d = default_set()                 # 多个 default → RulesetError，原样上抛
     if _default_dirs():
         return _rel(d)
-    _warn_no_default_once()
-    return FALLBACK_DEFAULT.replace(os.sep, "/")
+    raise RulesetError(
+        "没有任何规则集标 default: true——去当前集目录的 META.yaml 补一行 default: true\n"
+        "（可用集见 rulesets/README.md；旧版本集已归档到 archive/rulesets/）")
 
 
 _warned_no_default = False
 
 
 def _warn_no_default_once():
-    """无默认集回退 v0.1 的告警：每个进程一行，别让重复调用刷屏。"""
+    """已弃用：不再回退到具体旧集（兜底＝第二真相源）。保留函数名只为兼容旧调用。"""
     global _warned_no_default
     if not _warned_no_default:
         print("[警告] 没有任何规则集标 default: true，已回退 v0.1_antidestroy",
@@ -679,7 +682,7 @@ def _default_dirs():
 
 @functools.lru_cache(maxsize=1)
 def default_set():
-    """默认集目录绝对路径。多个 default: true → RulesetError；一个都没有 → 回退 v0.1。
+    """默认集目录绝对路径。多个 default: true 或一个都没有 → RulesetError。
 
     lru_cache 只省 META 的重复扫描：结果是磁盘状态，进程内不变；
     环境变量不经过这里（见 spec_text，每次现读 PROMPTGATE_RULESET）。

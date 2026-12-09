@@ -57,7 +57,7 @@ REPORTS_DIR = os.path.join(HERE, "reports")
 # ── 规则集（判定单元所在目录）：CLI --ruleset > 环境变量 PROMPTGATE_RULESET > 默认集 ──
 # 解析、glob、读文件都在 ruleset_loader：名/相对路径/绝对路径/`A+B` 叠加、includes、default 标记
 # 一个入口管到底。本文件只负责「按 spec 拿目录 → 按目录列单元 → 按名取一份单元」。
-FALLBACK_RULESET = "rulesets/v0.1_antidestroy"   # 仅读不到 META 时兜底；真正默认集由 META 的 default: true 决定
+FALLBACK_RULESET = None   # 不兜底旧集：读不到 META 的 default 就报错，见 ruleset_loader.default_set()
 RULESETS_DIR = os.path.join(HERE, "rulesets")
 
 
@@ -71,7 +71,7 @@ def _rs_dirs():
 
 
 def available_rulesets():
-    """可用的规则集（相对 HERE 的路径，如 rulesets/v0.1_antidestroy），报错时列给人看。"""
+    """可用的规则集（相对 HERE 的路径，如 rulesets/<集名>），报错时列给人看。"""
     return [os.path.relpath(os.path.join(RULESETS_DIR, n), HERE).replace("\\", "/")
             for n in rl.available_sets()]
 

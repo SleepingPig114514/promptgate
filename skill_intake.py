@@ -49,13 +49,13 @@
     python skill_intake.py add     /path/to/skill.zip [--force]      # 收包：落到 skills/<名>/
     python skill_intake.py survey  skills/h3-prompt-writing          # 也可裸名：survey h3-prompt-writing
     python skill_intake.py extract skills/h3-prompt-writing [--sections 1,3,5]
-    python skill_intake.py dups    docs/条款清单_h3-prompt-writing.md [--ruleset rulesets/v0.1_antidestroy]
+    python skill_intake.py dups    docs/条款清单_h3-prompt-writing.md [--ruleset rulesets/v0.2_promptwriting]
     python skill_intake.py dups    out/requests/x_02_条款.yaml --tag-plan out/requests/x_t05_结果.md --ruleset rulesets/v0.2_promptwriting
     python skill_intake.py rate    out/requests/_03_裁决.md [--total 87]
-    python skill_intake.py replace out/requests/_03_裁决结果.md --ruleset rulesets/v0.1_antidestroy --dry-run
+    python skill_intake.py replace out/requests/_03_裁决结果.md --ruleset rulesets/v0.2_promptwriting --dry-run
     python skill_intake.py lint    --list docs/条款清单_h3-prompt-writing.md [--skill-dir skills/h3-prompt-writing]
-    python skill_intake.py lint    --ruleset rulesets/v0.1_antidestroy
-    python skill_intake.py apply   out/requests/_apply_样例.yaml --ruleset rulesets/v0.1_antidestroy --dry-run
+    python skill_intake.py lint    --ruleset rulesets/v0.2_promptwriting
+    python skill_intake.py apply   out/requests/_apply_样例.yaml --ruleset rulesets/v0.2_promptwriting --dry-run
     python skill_intake.py apply   out/requests/x_02_条款.yaml --ruleset v0.2_promptwriting --verdict x_t04_结果.md --tag-plan x_t05_结果.md --t03 x_t03_需求单.md x_t03_结果.md --dry-run
     python skill_intake.py t04plan out/requests/x_02_条款.yaml --out out/requests/x_04_复核_需求单
     python skill_intake.py tagplan out/requests/x_02_条款.yaml --out out/requests/x_t05需求单.md
@@ -1533,7 +1533,17 @@ def cmd_rate(a):
 # ---------------------------------------------------------------- lint
 
 # 清单模式查 id 撞名用的默认规则集（--ruleset 已归规则集模式，换集用 PROMPTGATE_RULESET）
-DEDUPE_RULESET = os.path.join("rulesets", "v0.1_antidestroy")
+def _default_rs_rel():
+    """默认集（相对 ROOT 的路径）：现读 META 的 default: true，不写死集名。"""
+    try:
+        import ruleset_loader as _rl
+        return os.path.relpath(_rl.default_set(), ROOT).replace("\\", "/")
+    except Exception as _e:
+        print("【配置错】读不到默认规则集：%s（rulesets/README.md 看集列表）" % _e)
+        sys.exit(2)
+
+
+DEDUPE_RULESET = _default_rs_rel()
 
 
 def resolve_source(path_part, skill_dir):
@@ -1651,7 +1661,7 @@ def cmd_lint(a):
                     % (cl_path, a.ruleset))
     if not cl_path and not a.ruleset:
         die_bad_arg("lint 需要 --list <清单 md> 或 --ruleset <规则集名/路径>；两者都没给，判不了。"
-                    "\n        例：lint --list docs/条款清单_x.md ／ lint --ruleset rulesets/v0.1_antidestroy")
+                    "\n        例：lint --list docs/条款清单_x.md ／ lint --ruleset rulesets/v0.2_promptwriting")
     if cl_path:
         if getattr(a, "only", None):
             die_bad_arg("--only 只用于 --ruleset 分段体检，不能与清单模式（--list）同用")
@@ -2271,14 +2281,14 @@ APPLY_SKIP_DIRS = ("packs", "sub")
 
 def resolve_ruleset_dir(name):
     """规则集名/路径 → 绝对目录；不存在 → 【参数错】+ cp 提示，exit 2。"""
-    nm = (name or "").strip()
+    nm = (name or "").strip() or _default_rs_rel()   # 不给 → 现读默认集，不写死集名
     cands = [nm] if os.path.isabs(nm) else [os.path.join(ROOT, nm),
                                             os.path.join(ROOT, "rulesets", nm)]
     for c in cands:
         if os.path.isdir(c) and layer_files_dict(os.path.abspath(c)):
             return os.path.abspath(c)
     print("【参数错】找不到规则集：%s" % nm)
-    print("  先复制一份再改：cp -r rulesets/v0.1_antidestroy rulesets/<新名>")
+    print("  先复制一份再改：cp -r rulesets/v0.2_promptwriting rulesets/<新名>")
     print("  然后：python skill_intake.py apply <片段.yaml> --ruleset rulesets/<新名>")
     sys.exit(2)
 
@@ -3746,14 +3756,13 @@ def admission_filter(a, rs_dir, frag, plan, verify, rows, *, diagnostic_only=Fal
 def cmd_apply(a):
     rs_dir = resolve_ruleset_dir(a.ruleset)
     archival = getattr(a, "camera_archive_replay", False)
-    # 只给冻结 v0.1 的真实目录保留旧入口；短名、绝对路径、别名、v0.2 副本均不能退回旧逻辑。
-    legacy_dir = os.path.join(ROOT, "rulesets", "v0.1_antidestroy")
-    legacy = os.path.normcase(os.path.realpath(rs_dir)) == os.path.normcase(os.path.abspath(legacy_dir))
-    if legacy:
-        try:
-            legacy = str(yaml.safe_load(read_text(os.path.join(rs_dir, "META.yaml")))["version"]) == "0.1.0"
-        except (KeyError, TypeError, OSError, yaml.YAMLError):
-            legacy = False
+    # 旧入口只给 0.1.0 那一版（按 META.version 认，不按路径）：0.1.0 已于 2026-12-09 归档到
+    # archive/rulesets/，写死路径会让归档后的旧集一进来就变 strict、把「旧库不需要整篇 t03」判反。
+    try:
+        _rs_ver = str(yaml.safe_load(read_text(os.path.join(rs_dir, "META.yaml"))).get("version"))
+    except (KeyError, TypeError, OSError, yaml.YAMLError, AttributeError):
+        _rs_ver = ""
+    legacy = _rs_ver == "0.1.0"
     strict = not legacy or bool(a.t03 or a.supplement or archival)
     reviews = a.verdict or []
     tag_plan, tag_verify = None, {}
@@ -5526,7 +5535,7 @@ def main():
 
     p = sub.add_parser("dups", help="全层字段法候选对 + 出 t03 需求单（仅候选；吃条款清单 md 或 t02 的 yaml）")
     p.add_argument("clause_list", help="条款清单 md（建议 id/归层 表）或 t02 产出的条款 yaml")
-    p.add_argument("--ruleset", default=os.path.join("rulesets", "v0.1_antidestroy"),
+    p.add_argument("--ruleset", default=None,
                    help="规则集目录（相对 promptgate 根或绝对路径）")
     p.add_argument("--top", type=int, default=None,
                    help="每条新条款保留的候选数（缺省按落位分档：分组模式 always 5 / 已有标签 3 / 新标签 0，"
@@ -5555,11 +5564,11 @@ def main():
                     "实写先备份，再跑 build_packs + selfcheck，任一失败回滚（exit 10）。\n"
                     "退出码：0 全部可退役/无此类对；4 有阻塞项（不许退役）；2 参数错；10 回滚",
         epilog="例：python skill_intake.py replace out/requests/x_03_裁决结果.md "
-               "--ruleset rulesets/v0.1_antidestroy --dry-run",
+               "--ruleset rulesets/v0.2_promptwriting --dry-run",
         formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("table", help="裁决表 md（需含 新条款 id / 旧判据 id / 判定 / 理由 列）")
-    p.add_argument("--ruleset", default=os.path.join("rulesets", "v0.1_antidestroy"),
-                   metavar="名或路径", help="目标规则集（缺省 rulesets/v0.1_antidestroy）")
+    p.add_argument("--ruleset", default=None,
+                   metavar="名或路径", help="目标规则集（缺省 rulesets/v0.2_promptwriting）")
     p.add_argument("--dry-run", dest="dry_run", action="store_true",
                    help="只打印退役补丁与阻塞清单，不落盘")
     p.set_defaults(fn=cmd_replace)
@@ -5572,7 +5581,7 @@ def main():
     p.add_argument("--skill-dir", default="", help="技能目录（出处相对的兜底解析路径）")
     p.add_argument("--ruleset", default=None, metavar="名或路径",
                    help="规则集模式：逐条跑门槛1/3/4/5，出表+统计；有不过退 7。"
-                        "规则集名/路径同 check_sources（默认集 rulesets/v0.1_antidestroy）")
+                        "规则集名/路径同 check_sources（默认集 rulesets/v0.2_promptwriting）")
     p.add_argument("--only", default=None, metavar="ids或yaml",
                    help="分段体检（仅 --ruleset）：把给定 ids（一行一个 id 的文本，或 yaml 片段）"
                         "当作「本次待写入」，其余算「历史欠账、不阻写入」；本次段有不过 exit 7，"
@@ -5629,8 +5638,8 @@ def main():
 
     p = sub.add_parser("apply", help="校验 yaml 片段并插入规则集（插在 items 末尾／retired: 之前）；失败不写或回滚")
     p.add_argument("fragment", help="yaml 片段（顶层列表，或含 items: 的映射）")
-    p.add_argument("--ruleset", default=os.path.join("rulesets", "v0.1_antidestroy"),
-                   metavar="名或路径", help="目标规则集（缺省 rulesets/v0.1_antidestroy）")
+    p.add_argument("--ruleset", default=None,
+                   metavar="名或路径", help="目标规则集（缺省 rulesets/v0.2_promptwriting）")
     p.add_argument("--dry-run", dest="dry_run", action="store_true",
                    help="只打印将插入的 yaml 文本与位置，不落盘")
     p.add_argument("--suffix", default="_h3",

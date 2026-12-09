@@ -24,14 +24,14 @@ PACKS = [
     ("C", "C 语法", "语法（写法＋分段）", ["L6", "L8"]),
 ]
 # ── 规则集解析：与 judge.py / pipeline.py 同一套（CLI > env > 默认集）──
-FALLBACK_RULESET = "rulesets/v0.1_antidestroy"   # 仅读不到 META 时兜底；真正默认集由 META 的 default: true 决定
+FALLBACK_RULESET = None   # 不兜底旧集：读不到 META 的 default 就报错，见 ruleset_loader.default_set()
 RULESETS_DIR = os.path.join(ROOT, "rulesets")
 
 LAST_COUNTS = {}        # 上一次 build() 每包生成条数（--dry-run 打印用，不回读 yaml）
 
 
 def available_rulesets():
-    """可用的规则集（相对 ROOT 的路径，如 rulesets/v0.1_antidestroy），报错时列给人看。"""
+    """可用的规则集（相对 ROOT 的路径，如 rulesets/<集名>），报错时列给人看。"""
     return [os.path.relpath(os.path.join(RULESETS_DIR, n), ROOT).replace("\\", "/")
             for n in rl.available_sets()]
 

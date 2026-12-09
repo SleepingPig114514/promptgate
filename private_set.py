@@ -10,7 +10,7 @@
     也不引用它们；`grep -n private_set judge.py step_run.py pipeline.py skill_intake.py`
     必须为空。私有集只在人显式 `--ruleset` 点名时才用。
   · **绝不编造 ask / fail_hint**：报告里没有的就是 `TODO:`，build 见到 `TODO:` 直接 exit 7。
-  · 不碰 `rulesets/v0.2_promptwriting`、`v0.1_antidestroy`：只从模板集读层目录名与
+  · 不碰正式集目录（默认集）与已归档的旧集：只从模板集读层目录名与
     layer/layer_desc 文案，不写回。
   · `rulesets/_private_*` 与 `local/` 都在 .gitignore 里，永不推送。
 

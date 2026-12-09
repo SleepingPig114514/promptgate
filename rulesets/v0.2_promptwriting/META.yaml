@@ -1,8 +1,8 @@
 name: antidestroy_min
 label_zh: 不毁片最小判据
-version: 0.2
+version: 1.0
 base: v0.1_antidestroy
-status: 扩版：主线 129 条 always ＋ _cond/ 六轴条件条 40 条（待实跑校准）（自动刷新：主库 253 ＋ 条件 95 = 348）
+status: 1.0 定稿（首个正式版）：主库 253 条 always ＋ 条件 95 条 = 348 条；实跑验收见 docs/入库记录_20261207.md 与 2026-12-09 餐桌真测
 date: 2026-12-07
 default: true
 purpose: 在 v0.1 基础上并入 h3-realtime-toon-cgi 与 scene-tone-calibration；条件判据按六轴标签拆到 _cond/
