@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>导演风格导航 · 74 行</title>
+<style>
+:root{
+  --pg-bg: var(--background, #ffffff);
+  --pg-fg: var(--foreground, #171a1f);
+  --pg-muted: var(--muted-foreground, #5b6470);
+  --pg-border: var(--border, #d8dce2);
+  --pg-surface: var(--card, #f5f6f8);
+  --pg-accent: var(--primary, #2f6fed);
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --pg-bg: var(--background, #14171c);
+    --pg-fg: var(--foreground, #e6e8ec);
+    --pg-muted: var(--muted-foreground, #9aa3ae);
+    --pg-border: var(--border, #2b3037);
+    --pg-surface: var(--card, #1b1f25);
+    --pg-accent: var(--primary, #6ea0ff);
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;padding:24px 20px 48px;background:var(--pg-bg);color:var(--pg-fg);
+  font:14px/1.6 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+h1{font-size:20px;margin:0 0 8px}
+h2{font-size:16px;margin:28px 0 8px}
+p.note{margin:0 0 14px;color:var(--pg-muted);font-size:13px}
+.banner{border:1px solid var(--pg-border);background:var(--pg-surface);border-radius:8px;
+  padding:10px 12px;margin:0 0 18px;font-size:13px}
+.banner b{color:var(--pg-accent)}
+.controls{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;
+  border:1px solid var(--pg-border);background:var(--pg-surface);border-radius:8px;padding:10px 12px;margin:0 0 14px}
+.controls label{font-size:13px;color:var(--pg-muted);display:flex;gap:6px;align-items:center}
+input[type=search],select{background:var(--pg-bg);color:var(--pg-fg);border:1px solid var(--pg-border);
+  border-radius:6px;padding:5px 8px;font:inherit}
+input[type=search]{min-width:240px}
+#count{font-size:13px;color:var(--pg-muted);margin-left:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+caption{text-align:left;color:var(--pg-muted);font-size:12px;padding:0 0 6px}
+th,td{border:1px solid var(--pg-border);padding:6px 8px;text-align:left;vertical-align:top}
+th{background:var(--pg-surface);font-weight:600;white-space:nowrap}
+td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td.mono{font-family:ui-monospace,Consolas,monospace;font-size:12px;word-break:break-all}
+tr.hide{display:none}
+tr:hover td{background:var(--pg-surface)}
+.empty{color:var(--pg-muted);padding:8px 0}
+footer{margin-top:24px;color:var(--pg-muted);font-size:12px}
+</style>
+</head>
+<body>
+<h1>导演风格导航</h1>
+<div class="banner">
+  本文件只做导航，不含上游原文；状态一律 <b>「已分析·暂不可用」</b>；原因＝出处不可正式复查（正式出处链要本地可解析的 <code>文件:行号</code>，不接受固定上游 URL）＋ 上游 <b>CC BY-NC-ND 4.0 禁演绎</b>。上游只引用仓库地址、固定提交号与文件路径。
+</div>
+<p class="note">上游 <code>fanchengchen1-collab/super-director</code> @ <code>73f5e2a801b420b1338a57be0e947f52011ceafa</code>；总库档案 <code>skills/cinema-director-master-library/references/director-profiles.md</code>（本文行号均指该文件）。本地存档在 <code>local/导演分析存档/</code>，已被 .gitignore，永不推送。</p>
+
+<div class="controls">
+  <label>搜索 <input id="q" type="search" placeholder="导演名 / 编号 / 路径"></label>
+  <label>范围
+    <select id="kind">
+      <option value="">全部 74</option>
+      <option value="专包">有专包（9）</option>
+      <option value="档案">仅档案（65）</option>
+    </select>
+  </label>
+  <label>候选数
+    <select id="cand">
+      <option value="">全部</option>
+      <option value="ge1">≥ 1 条</option>
+      <option value="zero">0 条</option>
+    </select>
+  </label>
+  <span id="count">显示 74 / 74</span>
+</div>
+<h2>表 A · 9 个具名专包（37 条候选）</h2>
+<table id="ta">
+<caption>候选条数取自各报告首段明确写出的「保留／归档／留档 N 条」。</caption>
+<thead><tr><th>#</th><th>中文名</th><th>上游目录</th><th>对应上游档案号</th><th>本地存档（report.md）</th><th>候选条数</th></tr></thead>
+<tbody>
+<tr data-kind="专包" data-cand="4" data-text="1 张艺谋式视觉仪式 zhang-yimou-visual-ritual §3（L19–26） batch1_directors/zhang_yimou"><td class="num">1</td><td>张艺谋式视觉仪式</td><td class="mono">skills/zhang-yimou-visual-ritual/</td><td>§3（L19–26）</td><td class="mono">local/导演分析存档/batch1_directors/zhang_yimou/report.md</td><td class="num">4</td></tr>
+<tr data-kind="专包" data-cand="7" data-text="2 王家卫式情绪与时间 wong-kar-wai-emotion §5（L34–41） batch1_directors/wong_kar_wai"><td class="num">2</td><td>王家卫式情绪与时间</td><td class="mono">skills/wong-kar-wai-emotion/</td><td>§5（L34–41）</td><td class="mono">local/导演分析存档/batch1_directors/wong_kar_wai/report.md</td><td class="num">7</td></tr>
+<tr data-kind="专包" data-cand="3" data-text="3 李安式情感真实 ang-lee-emotional-realism §4（L27–33） batch1_directors/ang_lee"><td class="num">3</td><td>李安式情感真实</td><td class="mono">skills/ang-lee-emotional-realism/</td><td>§4（L27–33）</td><td class="mono">local/导演分析存档/batch1_directors/ang_lee/report.md</td><td class="num">3</td></tr>
+<tr data-kind="专包" data-cand="4" data-text="4 杜琪峰式场面调度 johnnie-to-staging §6（L42–49） batch1_directors/johnnie_to"><td class="num">4</td><td>杜琪峰式场面调度</td><td class="mono">skills/johnnie-to-staging/</td><td>§6（L42–49）</td><td class="mono">local/导演分析存档/batch1_directors/johnnie_to/report.md</td><td class="num">4</td></tr>
+<tr data-kind="专包" data-cand="5" data-text="5 徐克式奇幻动作 tsui-hark-fantasy-action §2（L12–18） batch1_directors/tsui_hark"><td class="num">5</td><td>徐克式奇幻动作</td><td class="mono">skills/tsui-hark-fantasy-action/</td><td>§2（L12–18）</td><td class="mono">local/导演分析存档/batch1_directors/tsui_hark/report.md</td><td class="num">5</td></tr>
+<tr data-kind="专包" data-cand="3" data-text="6 王晶商业钩子 wong-jing-commercial-hooks 总库无同名档 batch1_directors/wong_jing"><td class="num">6</td><td>王晶商业钩子</td><td class="mono">skills/wong-jing-commercial-hooks/</td><td>总库无同名档</td><td class="mono">local/导演分析存档/batch1_directors/wong_jing/report.md</td><td class="num">3</td></tr>
+<tr data-kind="专包" data-cand="3" data-text="7 宁浩黑色喜剧 ning-hao-black-comedy 总库无同名档 batch1_directors/ning_hao"><td class="num">7</td><td>宁浩黑色喜剧</td><td class="mono">skills/ning-hao-black-comedy/</td><td>总库无同名档</td><td class="mono">local/导演分析存档/batch1_directors/ning_hao/report.md</td><td class="num">3</td></tr>
+<tr data-kind="专包" data-cand="6" data-text="8 周星驰式喜剧演出 zhou-xingchi-director §1（L5–11） batch1_directors/stephen_chow"><td class="num">8</td><td>周星驰式喜剧演出</td><td class="mono">skills/zhou-xingchi-director/</td><td>§1（L5–11）</td><td class="mono">local/导演分析存档/batch1_directors/stephen_chow/report.md</td><td class="num">6</td></tr>
+<tr data-kind="专包" data-cand="2" data-text="9 鲍德熹摄影（色彩与前景） peter-pau-cinematography 总库无同名档 batch1_directors/peter_pau"><td class="num">9</td><td>鲍德熹摄影（色彩与前景）</td><td class="mono">skills/peter-pau-cinematography/</td><td>总库无同名档</td><td class="mono">local/导演分析存档/batch1_directors/peter_pau/report.md</td><td class="num">2</td></tr>
+</tbody>
+</table>
+<h2>表 B · 65 份总库档案（7–71 号，53 条候选）</h2>
+<p class="note">按 5 号一段分 13 段；行区间取自 <code>source_manifest.json</code> 的 <code>start_line</code>/<code>end_line</code>，与报告内 <code>#L…-L…</code> 链接一致。候选数按报告内逐位候选人标题实数，并逐批与首段汇总数比对一致。</p>
+<table class="tb" data-seg="07_11">
+<caption>档案 7–11 · 批次目录 <code>batch2_directors/07_11/</code></caption>
+<thead><tr><th>号</th><th>中文名 / 英文原名</th><th>原文行区间</th><th>所属批次报告</th><th>候选条数</th></tr></thead>
+<tbody>
+<tr data-kind="档案" data-cand="2" data-text="7 King Hu / 胡金铨 L50-L58 07_11 local/导演分析存档/batch2_directors/07_11/report.md"><td class="num">7</td><td>King Hu / 胡金铨</td><td class="num">L50–L58</td><td class="mono">local/导演分析存档/batch2_directors/07_11/report.md</td><td class="num">2</td></tr>
+<tr data-kind="档案" data-cand="0" data-text="8 John Woo / 吴宇森 L59-L65 07_11 local/导演分析存档/batch2_directors/07_11/report.md"><td class="num">8</td><td>John Woo / 吴宇森</td><td class="num">L59–L65</td><td class="mono">local/导演分析存档/batch2_directors/07_11/report.md</td><td class="num">0</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="9 Jackie Chan / 成龙 L66-L72 07_11 local/导演分析存档/batch2_directors/07_11/report.md"><td class="num">9</td><td>Jackie Chan / 成龙</td><td class="num">L66–L72</td><td class="mono">local/导演分析存档/batch2_directors/07_11/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="10 Hou Hsiao-hsien / 侯孝贤 L73-L81 07_11 local/导演分析存档/batch2_directors/07_11/report.md"><td class="num">10</td><td>Hou Hsiao-hsien / 侯孝贤</td><td class="num">L73–L81</td><td class="mono">local/导演分析存档/batch2_directors/07_11/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="11 Edward Yang / 杨德昌 L82-L88 07_11 local/导演分析存档/batch2_directors/07_11/report.md"><td class="num">11</td><td>Edward Yang / 杨德昌</td><td class="num">L82–L88</td><td class="mono">local/导演分析存档/batch2_directors/07_11/report.md</td><td class="num">1</td></tr>
+</tbody>
+</table>
+<table class="tb" data-seg="12_16">
+<caption>档案 12–16 · 批次目录 <code>batch2_directors/12_16/</code></caption>
+<thead><tr><th>号</th><th>中文名 / 英文原名</th><th>原文行区间</th><th>所属批次报告</th><th>候选条数</th></tr></thead>
+<tbody>
+<tr data-kind="档案" data-cand="0" data-text="12 Chen Kaige / 陈凯歌 L89-L95 12_16 local/导演分析存档/batch2_directors/12_16/report.md"><td class="num">12</td><td>Chen Kaige / 陈凯歌</td><td class="num">L89–L95</td><td class="mono">local/导演分析存档/batch2_directors/12_16/report.md</td><td class="num">0</td></tr>
+<tr data-kind="档案" data-cand="2" data-text="13 Jia Zhangke / 贾樟柯 L96-L104 12_16 local/导演分析存档/batch2_directors/12_16/report.md"><td class="num">13</td><td>Jia Zhangke / 贾樟柯</td><td class="num">L96–L104</td><td class="mono">local/导演分析存档/batch2_directors/12_16/report.md</td><td class="num">2</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="14 Hirokazu Kore-eda / 是枝裕和 L105-L113 12_16 local/导演分析存档/batch2_directors/12_16/report.md"><td class="num">14</td><td>Hirokazu Kore-eda / 是枝裕和</td><td class="num">L105–L113</td><td class="mono">local/导演分析存档/batch2_directors/12_16/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="15 Akira Kurosawa / 黑泽明 L114-L122 12_16 local/导演分析存档/batch2_directors/12_16/report.md"><td class="num">15</td><td>Akira Kurosawa / 黑泽明</td><td class="num">L114–L122</td><td class="mono">local/导演分析存档/batch2_directors/12_16/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="16 Hayao Miyazaki / 宫崎骏 L123-L129 12_16 local/导演分析存档/batch2_directors/12_16/report.md"><td class="num">16</td><td>Hayao Miyazaki / 宫崎骏</td><td class="num">L123–L129</td><td class="mono">local/导演分析存档/batch2_directors/12_16/report.md</td><td class="num">1</td></tr>
+</tbody>
+</table>
+<table class="tb" data-seg="17_21">
+<caption>档案 17–21 · 批次目录 <code>batch2_directors/17_21/</code></caption>
+<thead><tr><th>号</th><th>中文名 / 英文原名</th><th>原文行区间</th><th>所属批次报告</th><th>候选条数</th></tr></thead>
+<tbody>
+<tr data-kind="档案" data-cand="2" data-text="17 Park Chan-wook / 朴赞郁 L130-L138 17_21 local/导演分析存档/batch2_directors/17_21/report.md"><td class="num">17</td><td>Park Chan-wook / 朴赞郁</td><td class="num">L130–L138</td><td class="mono">local/导演分析存档/batch2_directors/17_21/report.md</td><td class="num">2</td></tr>
+<tr data-kind="档案" data-cand="2" data-text="18 Bong Joon-ho / 奉俊昊 L139-L147 17_21 local/导演分析存档/batch2_directors/17_21/report.md"><td class="num">18</td><td>Bong Joon-ho / 奉俊昊</td><td class="num">L139–L147</td><td class="mono">local/导演分析存档/batch2_directors/17_21/report.md</td><td class="num">2</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="19 S.S. Rajamouli L148-L154 17_21 local/导演分析存档/batch2_directors/17_21/report.md"><td class="num">19</td><td>S.S. Rajamouli</td><td class="num">L148–L154</td><td class="mono">local/导演分析存档/batch2_directors/17_21/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="20 Peter Jackson L155-L161 17_21 local/导演分析存档/batch2_directors/17_21/report.md"><td class="num">20</td><td>Peter Jackson</td><td class="num">L155–L161</td><td class="mono">local/导演分析存档/batch2_directors/17_21/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="21 Guillermo del Toro L162-L170 17_21 local/导演分析存档/batch2_directors/17_21/report.md"><td class="num">21</td><td>Guillermo del Toro</td><td class="num">L162–L170</td><td class="mono">local/导演分析存档/batch2_directors/17_21/report.md</td><td class="num">1</td></tr>
+</tbody>
+</table>
+<table class="tb" data-seg="22_26">
+<caption>档案 22–26 · 批次目录 <code>batch2_directors/22_26/</code></caption>
+<thead><tr><th>号</th><th>中文名 / 英文原名</th><th>原文行区间</th><th>所属批次报告</th><th>候选条数</th></tr></thead>
+<tbody>
+<tr data-kind="档案" data-cand="1" data-text="22 Tim Burton L171-L177 22_26 local/导演分析存档/batch2_directors/22_26/report.md"><td class="num">22</td><td>Tim Burton</td><td class="num">L171–L177</td><td class="mono">local/导演分析存档/batch2_directors/22_26/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="0" data-text="23 George Miller L178-L184 22_26 local/导演分析存档/batch2_directors/22_26/report.md"><td class="num">23</td><td>George Miller</td><td class="num">L178–L184</td><td class="mono">local/导演分析存档/batch2_directors/22_26/report.md</td><td class="num">0</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="24 James Cameron L185-L191 22_26 local/导演分析存档/batch2_directors/22_26/report.md"><td class="num">24</td><td>James Cameron</td><td class="num">L185–L191</td><td class="mono">local/导演分析存档/batch2_directors/22_26/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="0" data-text="25 Steven Spielberg L192-L200 22_26 local/导演分析存档/batch2_directors/22_26/report.md"><td class="num">25</td><td>Steven Spielberg</td><td class="num">L192–L200</td><td class="mono">local/导演分析存档/batch2_directors/22_26/report.md</td><td class="num">0</td></tr>
+<tr data-kind="档案" data-cand="2" data-text="26 Christopher Nolan L201-L209 22_26 local/导演分析存档/batch2_directors/22_26/report.md"><td class="num">26</td><td>Christopher Nolan</td><td class="num">L201–L209</td><td class="mono">local/导演分析存档/batch2_directors/22_26/report.md</td><td class="num">2</td></tr>
+</tbody>
+</table>
+<table class="tb" data-seg="27_31">
+<caption>档案 27–31 · 批次目录 <code>batch2_directors/27_31/</code></caption>
+<thead><tr><th>号</th><th>中文名 / 英文原名</th><th>原文行区间</th><th>所属批次报告</th><th>候选条数</th></tr></thead>
+<tbody>
+<tr data-kind="档案" data-cand="1" data-text="27 Denis Villeneuve L210-L218 27_31 local/导演分析存档/batch2_directors/27_31/report.md"><td class="num">27</td><td>Denis Villeneuve</td><td class="num">L210–L218</td><td class="mono">local/导演分析存档/batch2_directors/27_31/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="0" data-text="28 Ridley Scott L219-L227 27_31 local/导演分析存档/batch2_directors/27_31/report.md"><td class="num">28</td><td>Ridley Scott</td><td class="num">L219–L227</td><td class="mono">local/导演分析存档/batch2_directors/27_31/report.md</td><td class="num">0</td></tr>
+<tr data-kind="档案" data-cand="0" data-text="29 Stanley Kubrick L228-L236 27_31 local/导演分析存档/batch2_directors/27_31/report.md"><td class="num">29</td><td>Stanley Kubrick</td><td class="num">L228–L236</td><td class="mono">local/导演分析存档/batch2_directors/27_31/report.md</td><td class="num">0</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="30 Alfred Hitchcock L237-L245 27_31 local/导演分析存档/batch2_directors/27_31/report.md"><td class="num">30</td><td>Alfred Hitchcock</td><td class="num">L237–L245</td><td class="mono">local/导演分析存档/batch2_directors/27_31/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="31 Martin Scorsese L246-L254 27_31 local/导演分析存档/batch2_directors/27_31/report.md"><td class="num">31</td><td>Martin Scorsese</td><td class="num">L246–L254</td><td class="mono">local/导演分析存档/batch2_directors/27_31/report.md</td><td class="num">1</td></tr>
+</tbody>
+</table>
+<table class="tb" data-seg="32_36">
+<caption>档案 32–36 · 批次目录 <code>batch2_directors/32_36/</code></caption>
+<thead><tr><th>号</th><th>中文名 / 英文原名</th><th>原文行区间</th><th>所属批次报告</th><th>候选条数</th></tr></thead>
+<tbody>
+<tr data-kind="档案" data-cand="1" data-text="32 Quentin Tarantino L255-L263 32_36 local/导演分析存档/batch2_directors/32_36/report.md"><td class="num">32</td><td>Quentin Tarantino</td><td class="num">L255–L263</td><td class="mono">local/导演分析存档/batch2_directors/32_36/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="33 Francis Ford Coppola L264-L270 32_36 local/导演分析存档/batch2_directors/32_36/report.md"><td class="num">33</td><td>Francis Ford Coppola</td><td class="num">L264–L270</td><td class="mono">local/导演分析存档/batch2_directors/32_36/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="34 Sergio Leone L271-L277 32_36 local/导演分析存档/batch2_directors/32_36/report.md"><td class="num">34</td><td>Sergio Leone</td><td class="num">L271–L277</td><td class="mono">local/导演分析存档/batch2_directors/32_36/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="0" data-text="35 David Lean L278-L284 32_36 local/导演分析存档/batch2_directors/32_36/report.md"><td class="num">35</td><td>David Lean</td><td class="num">L278–L284</td><td class="mono">local/导演分析存档/batch2_directors/32_36/report.md</td><td class="num">0</td></tr>
+<tr data-kind="档案" data-cand="0" data-text="36 Terrence Malick L285-L291 32_36 local/导演分析存档/batch2_directors/32_36/report.md"><td class="num">36</td><td>Terrence Malick</td><td class="num">L285–L291</td><td class="mono">local/导演分析存档/batch2_directors/32_36/report.md</td><td class="num">0</td></tr>
+</tbody>
+</table>
+<table class="tb" data-seg="37_41">
+<caption>档案 37–41 · 批次目录 <code>batch2_directors/37_41/</code></caption>
+<thead><tr><th>号</th><th>中文名 / 英文原名</th><th>原文行区间</th><th>所属批次报告</th><th>候选条数</th></tr></thead>
+<tbody>
+<tr data-kind="档案" data-cand="1" data-text="37 Federico Fellini L292-L300 37_41 local/导演分析存档/batch2_directors/37_41/report.md"><td class="num">37</td><td>Federico Fellini</td><td class="num">L292–L300</td><td class="mono">local/导演分析存档/batch2_directors/37_41/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="0" data-text="38 Ingmar Bergman L301-L309 37_41 local/导演分析存档/batch2_directors/37_41/report.md"><td class="num">38</td><td>Ingmar Bergman</td><td class="num">L301–L309</td><td class="mono">local/导演分析存档/batch2_directors/37_41/report.md</td><td class="num">0</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="39 Andrei Tarkovsky L310-L318 37_41 local/导演分析存档/batch2_directors/37_41/report.md"><td class="num">39</td><td>Andrei Tarkovsky</td><td class="num">L310–L318</td><td class="mono">local/导演分析存档/batch2_directors/37_41/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="40 Robert Bresson L319-L325 37_41 local/导演分析存档/batch2_directors/37_41/report.md"><td class="num">40</td><td>Robert Bresson</td><td class="num">L319–L325</td><td class="mono">local/导演分析存档/batch2_directors/37_41/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="0" data-text="41 Billy Wilder L326-L332 37_41 local/导演分析存档/batch2_directors/37_41/report.md"><td class="num">41</td><td>Billy Wilder</td><td class="num">L326–L332</td><td class="mono">local/导演分析存档/batch2_directors/37_41/report.md</td><td class="num">0</td></tr>
+</tbody>
+</table>
+<table class="tb" data-seg="42_46">
+<caption>档案 42–46 · 批次目录 <code>batch2_directors/42_46/</code></caption>
+<thead><tr><th>号</th><th>中文名 / 英文原名</th><th>原文行区间</th><th>所属批次报告</th><th>候选条数</th></tr></thead>
+<tbody>
+<tr data-kind="档案" data-cand="1" data-text="42 Ernst Lubitsch L333-L339 42_46 local/导演分析存档/batch2_directors/42_46/report.md"><td class="num">42</td><td>Ernst Lubitsch</td><td class="num">L333–L339</td><td class="mono">local/导演分析存档/batch2_directors/42_46/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="0" data-text="43 Nora Ephron L340-L346 42_46 local/导演分析存档/batch2_directors/42_46/report.md"><td class="num">43</td><td>Nora Ephron</td><td class="num">L340–L346</td><td class="mono">local/导演分析存档/batch2_directors/42_46/report.md</td><td class="num">0</td></tr>
+<tr data-kind="档案" data-cand="0" data-text="44 Richard Linklater L347-L353 42_46 local/导演分析存档/batch2_directors/42_46/report.md"><td class="num">44</td><td>Richard Linklater</td><td class="num">L347–L353</td><td class="mono">local/导演分析存档/batch2_directors/42_46/report.md</td><td class="num">0</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="45 Céline Sciamma L354-L360 42_46 local/导演分析存档/batch2_directors/42_46/report.md"><td class="num">45</td><td>Céline Sciamma</td><td class="num">L354–L360</td><td class="mono">local/导演分析存档/batch2_directors/42_46/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="0" data-text="46 Jane Campion L361-L367 42_46 local/导演分析存档/batch2_directors/42_46/report.md"><td class="num">46</td><td>Jane Campion</td><td class="num">L361–L367</td><td class="mono">local/导演分析存档/batch2_directors/42_46/report.md</td><td class="num">0</td></tr>
+</tbody>
+</table>
+<table class="tb" data-seg="47_51">
+<caption>档案 47–51 · 批次目录 <code>batch2_directors/47_51/</code></caption>
+<thead><tr><th>号</th><th>中文名 / 英文原名</th><th>原文行区间</th><th>所属批次报告</th><th>候选条数</th></tr></thead>
+<tbody>
+<tr data-kind="档案" data-cand="0" data-text="47 Greta Gerwig L368-L374 47_51 local/导演分析存档/batch2_directors/47_51/report.md"><td class="num">47</td><td>Greta Gerwig</td><td class="num">L368–L374</td><td class="mono">local/导演分析存档/batch2_directors/47_51/report.md</td><td class="num">0</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="48 Chloé Zhao L375-L381 47_51 local/导演分析存档/batch2_directors/47_51/report.md"><td class="num">48</td><td>Chloé Zhao</td><td class="num">L375–L381</td><td class="mono">local/导演分析存档/batch2_directors/47_51/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="49 Alfonso Cuarón L382-L388 47_51 local/导演分析存档/batch2_directors/47_51/report.md"><td class="num">49</td><td>Alfonso Cuarón</td><td class="num">L382–L388</td><td class="mono">local/导演分析存档/batch2_directors/47_51/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="0" data-text="50 Gareth Evans L389-L395 47_51 local/导演分析存档/batch2_directors/47_51/report.md"><td class="num">50</td><td>Gareth Evans</td><td class="num">L389–L395</td><td class="mono">local/导演分析存档/batch2_directors/47_51/report.md</td><td class="num">0</td></tr>
+<tr data-kind="档案" data-cand="2" data-text="51 David Fincher / 大卫·芬奇 L402-L415 47_51 local/导演分析存档/batch2_directors/47_51/report.md"><td class="num">51</td><td>David Fincher / 大卫·芬奇</td><td class="num">L402–L415</td><td class="mono">local/导演分析存档/batch2_directors/47_51/report.md</td><td class="num">2</td></tr>
+</tbody>
+</table>
+<table class="tb" data-seg="52_56">
+<caption>档案 52–56 · 批次目录 <code>batch2_directors/52_56/</code></caption>
+<thead><tr><th>号</th><th>中文名 / 英文原名</th><th>原文行区间</th><th>所属批次报告</th><th>候选条数</th></tr></thead>
+<tbody>
+<tr data-kind="档案" data-cand="1" data-text="52 James Wan / 温子仁 L416-L430 52_56 local/导演分析存档/batch2_directors/52_56/report.md"><td class="num">52</td><td>James Wan / 温子仁</td><td class="num">L416–L430</td><td class="mono">local/导演分析存档/batch2_directors/52_56/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="53 Ari Aster / 阿里·艾斯特 L431-L445 52_56 local/导演分析存档/batch2_directors/52_56/report.md"><td class="num">53</td><td>Ari Aster / 阿里·艾斯特</td><td class="num">L431–L445</td><td class="mono">local/导演分析存档/batch2_directors/52_56/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="0" data-text="54 David Lynch / 大卫·林奇 L446-L458 52_56 local/导演分析存档/batch2_directors/52_56/report.md"><td class="num">54</td><td>David Lynch / 大卫·林奇</td><td class="num">L446–L458</td><td class="mono">local/导演分析存档/batch2_directors/52_56/report.md</td><td class="num">0</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="55 Coen Brothers / 科恩兄弟 L459-L470 52_56 local/导演分析存档/batch2_directors/52_56/report.md"><td class="num">55</td><td>Coen Brothers / 科恩兄弟</td><td class="num">L459–L470</td><td class="mono">local/导演分析存档/batch2_directors/52_56/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="2" data-text="56 Yasujiro Ozu / 小津安二郎 L471-L482 52_56 local/导演分析存档/batch2_directors/52_56/report.md"><td class="num">56</td><td>Yasujiro Ozu / 小津安二郎</td><td class="num">L471–L482</td><td class="mono">local/导演分析存档/batch2_directors/52_56/report.md</td><td class="num">2</td></tr>
+</tbody>
+</table>
+<table class="tb" data-seg="57_61">
+<caption>档案 57–61 · 批次目录 <code>batch2_directors/57_61/</code></caption>
+<thead><tr><th>号</th><th>中文名 / 英文原名</th><th>原文行区间</th><th>所属批次报告</th><th>候选条数</th></tr></thead>
+<tbody>
+<tr data-kind="档案" data-cand="0" data-text="57 Lee Chang-dong / 李沧东 L483-L495 57_61 local/导演分析存档/batch2_directors/57_61/report.md"><td class="num">57</td><td>Lee Chang-dong / 李沧东</td><td class="num">L483–L495</td><td class="mono">local/导演分析存档/batch2_directors/57_61/report.md</td><td class="num">0</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="58 Kim Ki-duk / 金基德 L496-L508 57_61 local/导演分析存档/batch2_directors/57_61/report.md"><td class="num">58</td><td>Kim Ki-duk / 金基德</td><td class="num">L496–L508</td><td class="mono">local/导演分析存档/batch2_directors/57_61/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="59 Michelangelo Antonioni / 安东尼奥尼 L509-L520 57_61 local/导演分析存档/batch2_directors/57_61/report.md"><td class="num">59</td><td>Michelangelo Antonioni / 安东尼奥尼</td><td class="num">L509–L520</td><td class="mono">local/导演分析存档/batch2_directors/57_61/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="2" data-text="60 Jean-Luc Godard / 戈达尔 L521-L532 57_61 local/导演分析存档/batch2_directors/57_61/report.md"><td class="num">60</td><td>Jean-Luc Godard / 戈达尔</td><td class="num">L521–L532</td><td class="mono">local/导演分析存档/batch2_directors/57_61/report.md</td><td class="num">2</td></tr>
+<tr data-kind="档案" data-cand="0" data-text="61 Abbas Kiarostami / 阿巴斯 L533-L544 57_61 local/导演分析存档/batch2_directors/57_61/report.md"><td class="num">61</td><td>Abbas Kiarostami / 阿巴斯</td><td class="num">L533–L544</td><td class="mono">local/导演分析存档/batch2_directors/57_61/report.md</td><td class="num">0</td></tr>
+</tbody>
+</table>
+<table class="tb" data-seg="62_66">
+<caption>档案 62–66 · 批次目录 <code>batch2_directors/62_66/</code></caption>
+<thead><tr><th>号</th><th>中文名 / 英文原名</th><th>原文行区间</th><th>所属批次报告</th><th>候选条数</th></tr></thead>
+<tbody>
+<tr data-kind="档案" data-cand="0" data-text="62 Nuri Bilge Ceylan / 锡兰 L545-L556 62_66 local/导演分析存档/batch2_directors/62_66/report.md"><td class="num">62</td><td>Nuri Bilge Ceylan / 锡兰</td><td class="num">L545–L556</td><td class="mono">local/导演分析存档/batch2_directors/62_66/report.md</td><td class="num">0</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="63 Dardenne Brothers / 达内兄弟 L557-L568 62_66 local/导演分析存档/batch2_directors/62_66/report.md"><td class="num">63</td><td>Dardenne Brothers / 达内兄弟</td><td class="num">L557–L568</td><td class="mono">local/导演分析存档/batch2_directors/62_66/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="64 Ken Loach / 肯·洛奇 L569-L580 62_66 local/导演分析存档/batch2_directors/62_66/report.md"><td class="num">64</td><td>Ken Loach / 肯·洛奇</td><td class="num">L569–L580</td><td class="mono">local/导演分析存档/batch2_directors/62_66/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="65 Krzysztof Kieslowski / 基耶斯洛夫斯基 L581-L593 62_66 local/导演分析存档/batch2_directors/62_66/report.md"><td class="num">65</td><td>Krzysztof Kieslowski / 基耶斯洛夫斯基</td><td class="num">L581–L593</td><td class="mono">local/导演分析存档/batch2_directors/62_66/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="66 Wes Anderson / 韦斯·安德森 L594-L606 62_66 local/导演分析存档/batch2_directors/62_66/report.md"><td class="num">66</td><td>Wes Anderson / 韦斯·安德森</td><td class="num">L594–L606</td><td class="mono">local/导演分析存档/batch2_directors/62_66/report.md</td><td class="num">1</td></tr>
+</tbody>
+</table>
+<table class="tb" data-seg="67_71">
+<caption>档案 67–71 · 批次目录 <code>batch2_directors/67_71/</code></caption>
+<thead><tr><th>号</th><th>中文名 / 英文原名</th><th>原文行区间</th><th>所属批次报告</th><th>候选条数</th></tr></thead>
+<tbody>
+<tr data-kind="档案" data-cand="1" data-text="67 Roger Deakins / 罗杰·狄金斯(摄影指导) L607-L619 67_71 local/导演分析存档/batch2_directors/67_71/report.md"><td class="num">67</td><td>Roger Deakins / 罗杰·狄金斯(摄影指导)</td><td class="num">L607–L619</td><td class="mono">local/导演分析存档/batch2_directors/67_71/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="68 Emmanuel Lubezki / 卢贝兹基(摄影指导) L620-L632 67_71 local/导演分析存档/batch2_directors/67_71/report.md"><td class="num">68</td><td>Emmanuel Lubezki / 卢贝兹基(摄影指导)</td><td class="num">L620–L632</td><td class="mono">local/导演分析存档/batch2_directors/67_71/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="69 Satoshi Kon / 今敏 L633-L648 67_71 local/导演分析存档/batch2_directors/67_71/report.md"><td class="num">69</td><td>Satoshi Kon / 今敏</td><td class="num">L633–L648</td><td class="mono">local/导演分析存档/batch2_directors/67_71/report.md</td><td class="num">1</td></tr>
+<tr data-kind="档案" data-cand="0" data-text="70 Mamoru Oshii / 押井守 L649-L661 67_71 local/导演分析存档/batch2_directors/67_71/report.md"><td class="num">70</td><td>Mamoru Oshii / 押井守</td><td class="num">L649–L661</td><td class="mono">local/导演分析存档/batch2_directors/67_71/report.md</td><td class="num">0</td></tr>
+<tr data-kind="档案" data-cand="1" data-text="71 Makoto Shinkai / 新海诚 L662-L674 67_71 local/导演分析存档/batch2_directors/67_71/report.md"><td class="num">71</td><td>Makoto Shinkai / 新海诚</td><td class="num">L662–L674</td><td class="mono">local/导演分析存档/batch2_directors/67_71/report.md</td><td class="num">1</td></tr>
+</tbody>
+</table>
+
+<p class="empty" id="empty" hidden>没有匹配的行。</p>
+<footer>合计 74 行（表 A 9 ＋ 表 B 65）；候选 37 ＋ 53 ＝ 90 条，全部留在库外。数据源：out/requests/batch{1,2}_directors/*/report.md 与 source_manifest.json 的本地副本。</footer>
+<script>
+(function(){
+  var q=document.getElementById('q'), kind=document.getElementById('kind'),
+      cand=document.getElementById('cand'), count=document.getElementById('count'),
+      empty=document.getElementById('empty');
+  var trs=Array.prototype.slice.call(document.querySelectorAll('tr[data-kind]'));
+  function apply(){
+    var s=q.value.trim().toLowerCase(), k=kind.value, c=cand.value, n=0;
+    trs.forEach(function(tr){
+      var okText = !s || tr.getAttribute('data-text').toLowerCase().indexOf(s)>=0;
+      var okKind = !k || tr.getAttribute('data-kind')===k;
+      var v = parseInt(tr.getAttribute('data-cand'),10) || 0;
+      var okCand = !c || (c==='ge1' ? v>=1 : v===0);
+      var show = okText && okKind && okCand;
+      tr.classList.toggle('hide', !show);
+      if(show) n++;
+    });
+    count.textContent='显示 '+n+' / '+trs.length;
+    empty.hidden = n!==0;
+  }
+  q.addEventListener('input',apply); kind.addEventListener('change',apply); cand.addEventListener('change',apply);
+  apply();
+})();
+</script>
+</body>
+</html>
