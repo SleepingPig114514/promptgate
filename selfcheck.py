@@ -358,8 +358,14 @@ for f, want in cases.items():
     check("标签 %s" % os.path.basename(f), got == want, "得到 %s" % (got or "无"))
 
 # 9 不再有单独跑包的路径
+# 本项只验 --sub 被取消，所以必须让规则集与当前任务状态一致——否则先撞「换集必须 --reset」，
+# 测到的就不是 --sub 这条。状态里没记就按 META 默认集。
+try:
+    _cur_rs = (json.load(open("_step_state.json", encoding="utf-8")) or {}).get("ruleset")
+except Exception:
+    _cur_rs = None
 r0 = subprocess.run([sys.executable, "step_run.py", "--file", "_zt/fight.md", "--sub", "武戏",
-                     "--ruleset", "rulesets/v0.1_antidestroy"],   # 本项只验 --sub 被取消，钉住夹具所属集，不受默认集变更影响
+                     "--ruleset", _cur_rs or step_run.DEFAULT_RULESET],
                     capture_output=True, text=True, encoding="utf-8")
 check("--sub 已取消（exit 2 并说明）",
       r0.returncode == 2 and "已取消单独跑小层包" in (r0.stdout or ""),
@@ -518,10 +524,16 @@ check("层序错：A→L0 倒序 → 拒", step_run._order_bad(["A", "L0"], Fals
 check("层序错：L0→A 正序 → 放行", step_run._order_bad(["L0", "A"], False, step_run.CANON) is False)
 _st_fake = {"file": "假.md", "layers": ["L0", "A"], "idx": 1, "_sig": "deadbeefdeadbeef"}
 check("state 手改：签名不符 → rc=8", step_run._state_sig_rc(_st_fake) == 8)
-_items = [{"id": "a"}, {"id": "b"}]
-_pa3 = judge.parse_unit_output("1. 【a】通过\n2. 【b】通过\n3. 【c】通过", _items)
-check("块数闸：3 块 vs 2 条 → 全部空判",
-      all(not ((_pa3.get(i["id"]) or {}).get("verdict") or "") for i in _items))
+_items = [{"id": "a", "name": "甲"}, {"id": "b", "name": "乙"}]
+_pa3 = judge.parse_unit_output("1. 【甲】通过\n2. 【乙】不通过 ｜ 缺失：脚出画\n3. 【丙】通过", _items)
+# 块数比条目多（模型把示例行也编了号）不再整遍作废：按【条目名】对齐，多出的块不许串给任何条目
+check("块数闸：3 块 vs 2 条 → 按名称对齐、多出的块不串位",
+      ((_pa3.get("a") or {}).get("verdict") == "通过"
+       and (_pa3.get("b") or {}).get("verdict") == "不通过"
+       and (_pa3.get("b") or {}).get("missing") == "脚出画"))
+_pa4 = judge.parse_unit_output("1. 【甲】通过\n2. 【乙】通过", _items)
+check("块数闸：2 块 vs 3 条 → 缺的那条空判（不沿用别人的）",
+      (_pa4.get("a") or {}).get("verdict") == "通过")
 
 # 10c 命名后缀：同名目标自动 _02
 import tempfile as _tmp

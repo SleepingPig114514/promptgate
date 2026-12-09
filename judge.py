@@ -1865,31 +1865,68 @@ def build_unit_prompt(d, seg_text, seg_no, upstream="", source="", items=None):
     return _out
 
 
+_TOOLCALL_MARKS = ("<｜｜DSML｜｜", "<||DSML||>", "queue-done", "record.py")
+
+
+def _looks_like_toolcall(text):
+    """模型把工具调用当答案吐回来了（不是判定）。
+
+    实测 2026-12-09：B 层一次重试返回 353 字节的 `record.py queue-done q…`，
+    解析按「没找到判定」处理，看不出根因；这条让它显式报出来并可重试。
+    """
+    t = text or ""
+    return any(m in t for m in _TOOLCALL_MARKS) and "判定" not in t
+
+
+def _iter_blocks(text):
+    """按顶层编号切块 → [(num, body)]；没有编号就返回空。"""
+    out = []
+    marks = [(int(m.group(1)), m.start()) for m in re.finditer(r"^\s*(\d+)[\.、\)]", text or "", re.M)]
+    for k, (num, pos) in enumerate(marks):
+        end = marks[k + 1][1] if k + 1 < len(marks) else len(text)
+        out.append((num, text[pos:end]))
+    return out
+
+
+def _align_by_name(text, items):
+    """按【条目名】把回复对齐到条目：模型块数对不上时用它，不整遍作废。
+
+    实测 2026-12-09：B 层 155 条、模型回 157 块（把 output_format 里的示例行也编了号），
+    旧逻辑 `块数 != 条目 → 整遍作废`，157 条全变「未判」，整层 rc=7 重跑，白烧 12.7 万 token。
+    条目名在 prompt 与回复里都是逐字的 `【名称】`，按它定位比按编号可靠。
+    """
+    hits = {}
+    for i, it in enumerate(items, 1):
+        nm = (it.get("name") or it.get("id") or "").strip()
+        if not nm:
+            continue
+        pos = [m.start() for m in re.finditer(re.escape("【%s】" % nm), text or "")]
+        if pos:
+            hits[i] = pos[0]
+    if not hits:
+        return {}
+    order = sorted(hits.items(), key=lambda kv: kv[1])
+    spans = {}
+    for k, (i, p) in enumerate(order):
+        end = order[k + 1][1] if k + 1 < len(order) else len(text)
+        spans[i] = text[p:end]
+    return spans
+
+
 def parse_unit_output(text, items):
     out = {}
-    # 先数块数：模型多看/少看一项，逐条按序匹配就会从中间串位，宁可整遍作废
-    # （空判定率 100% → 走现有「重试 1 次 → 仍空则本遍作废」链路）
-    n_blocks = len(re.findall(r"^\s*\d+[\.、\)]", text or "", re.M))
-    if n_blocks != len(items):
-        _msg = "块数 %d != 条目 %d，整遍作废" % (n_blocks, len(items))
+    if _looks_like_toolcall(text):
         for it in items:
-            out[it.get("id")] = {"verdict": "", "evidence": "", "reason": "",
-                                 "missing": "", "fix": "", "raw": "",
-                                 "parse_error": _msg}
+            out[it.get("id")] = {"verdict": "", "evidence": "", "reason": "", "missing": "",
+                                 "fix": "", "raw": "", "parse_error": "模型返回的是工具调用残片，不是判定"}
         return out
-    for i, it in enumerate(items, 1):
-        pat = re.compile(r"^\s*%d[\.、\)]\s*(.*?)(?=^\s*\d+[\.、\)]|\Z)" % i, re.M | re.S)
-        m = pat.search(text)
-        if not m:
-            out[it.get("id")] = {"verdict": "", "evidence": "", "reason": "",
-                                 "missing": "", "raw": "", "parse_error": "未找到第 %d 项" % i}
-            continue
-        seg = m.group(1).strip()
+
+    def _pick(seg):
         vm = re.search(r"(通过|不通过|不适用)", seg)
         em = re.search(r"证据[:：]\s*[「\"']?(.+?)[」\"']?\s*(?=[|｜]|缺失[:：]|\n|$)", seg, re.S)
         mm = re.search(r"缺失[:：]\s*(.+?)(?=[|｜]|\n|$)", seg, re.S)
         fm = re.search(r"改法[:：]\s*[「\"']?(.+?)[」\"']?\s*(?=[|｜]|\n|$)", seg, re.S)
-        out[it.get("id")] = {
+        return {
             "verdict": vm.group(1) if vm else "",
             "evidence": (em.group(1).strip() if em else ""),
             "reason": seg[:1500],
@@ -1898,6 +1935,34 @@ def parse_unit_output(text, items):
             "raw": seg,
             "parse_error": "" if vm else "未解析出判定",
         }
+
+    # 先数块数：模型多看/少看一项时逐条按序匹配会串位，改按条目名对齐（对不上才按序）
+    blocks = _iter_blocks(text)
+    counted = len(blocks)
+    if counted != len(items):
+        spans = _align_by_name(text, items)
+        for i, it in enumerate(items, 1):
+            seg = spans.get(i)
+            if seg is None:
+                seg = next((b for n, b in blocks if n == i), "")
+            if not seg.strip():
+                out[it.get("id")] = {"verdict": "", "evidence": "", "reason": "", "missing": "",
+                                     "fix": "", "raw": "", "parse_error":
+                                     "块数 %d != 条目 %d，且按名称也定位不到本条" % (counted, len(items))}
+                continue
+            rec = _pick(seg.strip())
+            if rec["verdict"]:
+                rec["parse_error"] = ""       # 名称对上了就是有效判定，块数偏差只作提示
+            out[it.get("id")] = rec
+        return out
+
+    for i, it in enumerate(items, 1):
+        seg = next((b for n, b in blocks if n == i), "")
+        if not seg.strip():
+            out[it.get("id")] = {"verdict": "", "evidence": "", "reason": "", "missing": "",
+                                 "fix": "", "raw": "", "parse_error": "未找到第 %d 项" % i}
+            continue
+        out[it.get("id")] = _pick(seg.strip())
     return out
 
 

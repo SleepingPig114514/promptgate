@@ -355,8 +355,36 @@ def _print_next_steps():
     print("  六段字段顺序：" + " / ".join(x.rstrip(":") for x in SIX_FIELDS), flush=True)
 
 
+_REFUSE_BAD = ("票数", "摇摆", "单遍", "低票", "无印证", "票", "占比", "少数", "多数票")
+_REFUSE_ANCHOR = ("冲突", "矛盾", "已定", "已核", "原始信息", "用户原话", "分镜表")
+
+
+def _refusal_ok(text):
+    """「不采纳：<理由>」是否成立。
+
+    只认两类理由（用户口径）：①与稿内已核数字/已定事实冲突；②会破坏已定镜头意图。
+    以「票数低／摇摆／单遍提出／无印证」结清的一律不算——票数只定处理顺序，
+    出现在任何一条上都说明该条没被真正处理。返回 (ok, 原因说明)。
+    """
+    i = text.find("不采纳")
+    reason = text[i + 3:].lstrip("：: 　") if i >= 0 else ""
+    if not reason:
+        return False, "写了「不采纳」但没给理由"
+    for w in _REFUSE_BAD:
+        if w in reason:
+            return False, "理由引用了「%s」——票数不是不采纳依据，出现不通过就要改" % w
+    if len(reason) < 12:
+        return False, "理由过短，指不到冲突对象（%s）" % reason
+    if not any(w in reason for w in _REFUSE_ANCHOR):
+        return False, "理由没指向冲突对象（需写明与已核数字/已定事实/镜头意图的冲突）"
+    return True, ""
+
+
 def _todo_status(path):
-    """读稿内「## 待改清单」：返回 (未处理条数, 采纳率字符串)。"""
+    """读稿内「## 待改清单」：返回 (未处理条数, 采纳率字符串)。
+
+    结清 = 勾 [x]（且不是靠「不采纳」蒙混）或「不采纳：<成立的理由>」。
+    """
     try:
         lines = open(path, encoding="utf-8").read().splitlines()
     except Exception:
@@ -374,9 +402,46 @@ def _todo_status(path):
     todo = [l.strip() for l in lines[head + 1:end] if l.strip().startswith("- [")]
     if not todo:
         return 0, ""
-    done = sum(1 for l in todo if l.startswith("- [x]") or l.startswith("- [X]"))
-    refused = sum(1 for l in todo if "不采纳" in l and not (l.startswith("- [x]") or l.startswith("- [X]")))
-    return len(todo) - done - refused, "%d/%d" % (done, len(todo))
+    done = refused = 0
+    for l in todo:
+        ticked = l.startswith("- [x]") or l.startswith("- [X]")
+        if "不采纳" in l:
+            ok, _why = _refusal_ok(l)
+            if ok:
+                refused += 1
+            continue
+        if ticked:
+            done += 1
+    return len(todo) - done - refused, "%d/%d" % (done + refused, len(todo))
+
+
+def _todo_bad_refusals(path):
+    """坏掉的「不采纳」逐条列出 → [(id 片段, 原因说明)]；给拒跑信息点名用。"""
+    try:
+        lines = open(path, encoding="utf-8").read().splitlines()
+    except Exception:
+        return []
+    head = None
+    for i, l in enumerate(lines):
+        if l.startswith("## 待改清单"):
+            head = i
+            break
+    if head is None:
+        return []
+    end = head + 1
+    while end < len(lines) and not lines[end].startswith("## "):
+        end += 1
+    bad = []
+    for raw in lines[head + 1:end]:
+        l = raw.strip()
+        if not l.startswith("- [") or "不采纳" not in l:
+            continue
+        ok, why = _refusal_ok(l)
+        if ok:
+            continue
+        ident = l.split("：", 1)[0].replace("- [ ]", "").replace("- [x]", "").strip() or l[:24]
+        bad.append((ident, why))
+    return bad
 
 
 BRIEF_TMPL = """【给子代理的任务书 · 直接粘】
@@ -592,15 +657,25 @@ def _selftest_gates():
             bad.append("state 手改：签名正确，闸竟拒")
     except Exception as e:
         bad.append("state 手改：异常 %s" % e)
-    # 5 块数/解析闸（judge.parse_unit_output：块数 n≠条目数 → 全部空判）
+    # 5 解析闸（judge.parse_unit_output）：块数 n≠条目数 时按【条目名】对齐，
+    #   多出的块不许串给任何条目，缺的条目必须空判（旧规则「整遍作废」会白烧一整层，已废）
     try:
         import judge as _j
-        _items = [{"id": "a"}, {"id": "b"}]
-        _pa = _j.parse_unit_output("1. 【a】通过\n2. 【b】通过\n3. 【c】通过", _items)
-        if any(((_pa.get(it["id"]) or {}).get("verdict") or "") for it in _items):
-            bad.append("块数闸：3 块 vs 2 条，竟解析出判定")
+        _items = [{"id": "a", "name": "甲"}, {"id": "b", "name": "乙"}]
+        _pa = _j.parse_unit_output("1. 【甲】通过\n2. 【乙】不通过 ｜ 缺失：脚出画\n3. 【丙】通过", _items)
+        if ((_pa.get("a") or {}).get("verdict") != "通过"
+                or (_pa.get("b") or {}).get("verdict") != "不通过"
+                or (_pa.get("b") or {}).get("missing") != "脚出画"):
+            bad.append("解析闸：3 块 vs 2 条，按名称对齐失败（多出的块串位了）")
+        _pb = _j.parse_unit_output("1. 【甲】通过", _items)
+        if ((_pb.get("a") or {}).get("verdict") != "通过"
+                or (_pb.get("b") or {}).get("verdict")):
+            bad.append("解析闸：条目比块多时，缺的那条竟拿到了判定")
+        _pc = _j.parse_unit_output("<｜｜DSML｜｜ calls> python record.py queue-done q1", _items)
+        if any(((_pc.get(i["id"]) or {}).get("verdict") or "") for i in _items):
+            bad.append("解析闸：工具调用残片竟解析出判定")
     except Exception as e:
-        bad.append("块数闸：异常 %s" % e)
+        bad.append("解析闸：异常 %s" % e)
     if bad:
         for b in bad:
             print("【启动自检·失败】%s" % b)
@@ -1009,8 +1084,14 @@ def main():
         # 上层「①改提示词」待办必须逐条结清：勾 [x] 或写「不采纳：理由」
         _left, _rate = _todo_status(st["file"])
         if _left > 0:
+            _bad = _todo_bad_refusals(st["file"])
             print("【铁律·拒跑】上一层还有 %d 条「①改提示词」没结清（勾 [x] 或写「不采纳：<理由>」）。"
                   "逐条处理完再续下一层。" % _left, flush=True)
+            if _bad:
+                print("  其中 %d 条的「不采纳」理由不成立（票数低/摇摆/无印证都不是理由；"
+                      "只有与已核数字或已定镜头意图冲突才可不采纳）：" % len(_bad), flush=True)
+                for _id, _why in _bad[:8]:
+                    print("   · %s —— %s" % (_id, _why), flush=True)
             return 4
         if _rate:
             print("[step] 上层改稿结清，采纳率 %s" % _rate, flush=True)
