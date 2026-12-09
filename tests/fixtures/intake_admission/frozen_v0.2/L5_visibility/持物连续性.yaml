@@ -1,0 +1,366 @@
+unit: 持物连续性
+layer: L5 可见集
+layer_desc: 拍摄：手里的东西从哪来、给谁、跨段还在不在
+applies_if: always
+mode: whole
+items:
+- id: vis_hold_continuity
+  name: 持物连续性
+  source: skills/short-drama-storyboard/references/blocking-playbooks.md:162「SHT-13 · reviewed_invariant」 「逐句核对人物、手持物和阵营，避免自然语言提示词因重复段落把同一角色写进两个互斥位置」
+  ask: '正文里出现的实物（叉子／筷子／杯子／碗／盘子／刀／书／灯／手机等），逐个追踪：
+
+    ① 它从哪来（原本在桌上／被人拿着／从画外带入）？
+
+    ② 谁拿着它？左手还是右手？
+
+    ③ 到这一段结束时它在哪（还在手上／放到桌上／被带走）？
+
+    ④ 与上一段相比有没有凭空出现或凭空消失？
+
+    ⑤ 与同一场里其他描述有没有矛盾（比如写了「桌上空无一物」却又有叉子）？
+
+    有任何一件东西交代不清或前后矛盾，判不通过，指出是哪一件、矛盾在哪。
+
+    '
+  fail_hint: 持物凭空出现或消失——观众会看到叉子自己换手
+  verify: null
+  spec: 可见集
+- id: vis_subject_count
+  name: 正文主体数不超声明
+  source: skills/h3-prompt-guide/SKILL.md:59「段内编号连续：同一段内部，<Subject N> 从 1 起连续编号，一旦赋义，全段不得改义」 ＋ skills/h3-prompt-guide/SKILL.md:178-179「动作的发出者与承受者，必须写成明确的 <Subject N>」／「全参考模式：<Subject N> 在 subject_definitions 中定义」 ——「正文主体数不能多于这个机位能拍到的人数」为【用户·推论】（画框逻辑），技能文件中未找到直接条款
+  ask: '数一下：subject_definitions 里声明了几个主体？正文提到了几个 <Subject N>？
+
+    正文提到的主体如果多于这个机位声明能拍到的（看谁在画框内），
+
+    说明有画外角色被写进了画面，判不通过。
+
+    '
+  fail_hint: 正文明写的主体比这个机位能拍到的人多——会把画外角色掰进画面
+  verify: null
+  spec: 可见集
+- id: vis_asset_bind
+  name: 资产绑定
+  source: skills/h3-prompt-guide/SKILL.md:57「外部映射声明：每段提示词给出前，必须在框外用中文列出【本段工作流用图映射声明】，逐条写明哪张原图对应 <Picture 1>、哪张对应 <Picture 2>，可附主体对应关系」 ＋ skills/h3-prompt-guide/SKILL.md:58「单段独立重置：本段只用到原图 3 和原图 5，那么它们就是 <Picture 1> 与
+    <Picture 2>，对应主体就是 <Subject 1> 与 <Subject 2>。严禁使用全局编号」 ＋ skills/h3-prompt-guide/SKILL.md:66-67 示例「原图 3（人物近景）→ <Picture 1> → <Subject 1>」
+  ask: '检查每个 <Picture N> 引用：它是否挂在某个 <Subject M> 的定义里？
+
+    没挂在任何主体定义里的图，说明拿错图或图没对应上人，判不通过。
+
+    '
+  fail_hint: 图没绑定到主体——拿错图生成
+  verify: null
+  spec: 可见集
+- id: vis_no_clinch
+  name: 防穿模（禁复杂肢体纠缠）
+  source: skills/h3-prompt-guide/SKILL.md:207「### 3.9 防穿模」 :209「禁止 AI 难以生成的复杂肢体纠缠：地面柔术、背身过肩摔、多人扭打成一团、手指交扣拉扯」 :210「用以下方式替代：能量爆发震飞、冲击波推开、硬切到结果、局部特写（拳、靴、刀锋）代替全身接触、武器格挡代替擒抱」 :211「交锋写清"接触点 + 受力方向 + 位移结果"，避免"缠斗""扭在一起"这类不可执行的描述」
+  ask: '正文有没有写 AI 难生成的复杂肢体纠缠？
+
+    禁区：地面柔术、背身过肩摔、多人扭打成一团、手指交扣拉扯、缠斗、扭在一起 → 判不通过。
+
+    合格的交锋必须写清三样：接触点 + 受力方向 + 位移结果。
+
+    替代方案：能量震飞、冲击波推开、硬切到结果、局部特写（拳/靴/刀锋）、武器格挡。
+
+    '
+  fail_hint: 写了缠斗/扭打——模型一定会穿模
+  verify: null
+  spec: 可见集
+- id: vis_offscreen_hand_owner
+  name: 画外入画的手/物必须绑主体（三件套＋正向点数）
+  scope: 归属
+  owner: L5
+  spec: 归属
+  source: skills/h3-prompt-writing/references/ownership-and-dialogue.md:5-15「① 画外的人伸手进画，必须把手绑给具体主体」
+  ask: '本段有没有「画外的人伸手进画／有东西从画外进画」？
+
+    若有，必须写三件套，缺一即不通过：
+
+    · **归属**：`the left glove of <Subject N>`（哪个主体的哪只手/物）；
+
+    · **可见范围**：`only the glove, the sticks and a short cuff of the sleeve inside the frame`；
+
+    · **进入边与方向**：`from beyond the lower right edge`。
+
+    并且要有一句**正向点数**（例：`Exactly three hands are in frame in this shot: the right glove and the left glove of <Subject 1>, and the left glove of <Subject 2>`）。
+
+    技能原文记录的失败：只写 `a second pair of chopsticks comes in from beyond the lower right edge`，模型会给这双手编一个主人——**成片第一镜多出一只手**。否定句（不许出现多余的手）不可代替正向点数。'
+- id: vis_pov_camera_owner
+  name: 机位落在某人座位上＝POV，必须写出来
+  scope: 归属
+  owner: L5
+  spec: 归属
+  source: skills/h3-prompt-writing/references/ownership-and-dialogue.md:17-20「② 机位落在某人座位上」
+  ask: '机位是否架在某个角色的座位上（桌对面／床边／车后座）？
+
+    若是，正文必须写 `[Shot N] is the point of view of <Subject N>`，并交代该主体以什么形式入画（完全不入画／只有一只手套／半边肩）。
+
+    只写 `Subject N stays out of frame` → 判不通过：模型不知道这支镜头就是那个人的眼睛，会把视点主人的手记到画面里的人身上。'
+- id: vis_posture_constant
+  name: 一镜内的身体朝向写成全程不变项
+  scope: 姿态连续性
+  owner: L5
+  spec: 归属
+  source: skills/h3-prompt-writing:1188「姿态连续性：一个身体在一个镜头里的朝向，写成全程不变项」
+  ask: '本段每个主体在这个镜头内的**身体朝向**，有没有写成一句全程不变的事实（例：`the chest of <Subject 1> stays square to the table for the whole shot`）？
+
+    只写某一时刻的朝向、或中途换朝向而不写明转折点 → 判不通过：模型会在镜内把人物转身。'
+- id: vis_face_lock
+  name: 角色一致性：脸只认参考图
+  scope: 治变脸
+  owner: L5
+  spec: 归属
+  source: skills/cinema-director/references/90_实战手册_产线Lite.md:28｜「三、图先行与角色一致性(治变脸)」
+  ask: '`subject_definitions` 里每个主体是否明确「只认 <Picture N>，外观不得漂移」，并逐项锁死外观（发型/发色/服装/配饰/体型）？
+
+    只写性格或气质、没锁外观 → 判不通过：模型会按文字自由重设计，成片变脸。'
+- id: own_action_chain_five
+  name: 动作链五项：谁把什么从哪拿到哪（引技能原文④）
+  scope: 归属
+  owner: L5
+  spec: 归属
+  source: skills/h3-prompt-writing/references/ownership-and-dialogue.md:34-36「④ 改任何一句都要回读『谁把什么从哪拿到哪』」
+  ask: '【技能原文】压句、补约束、改名次时最易丢的是动作的起点与终点（「越过桌面」「进的是对面那只碗」）。只剩 `closes on the slice` 时，模型完全可以在自己面前夹。改完逐句问：**主体、动作、对象、起点、终点五项还在不在。**
+
+    按原文判：逐条动作句检查五项是否都在——
+
+    ① 主体（谁的手，点名到 `<Subject N>` 与左/右）；② 动作（夹/拿/放/递）；③ 对象（那片肉、那碗饭）；④ 起点（从哪只碗、从画框哪一侧、隔着多远）；⑤ 终点（到谁面前、停在哪个高度）。
+
+    缺任何一项 → 不通过，缺哪项说哪项；改法给可粘英文，把起点写成 `out of the bowl of <Subject 1> across the table` 这类具名写法。'
+- id: comp_same_object_identifiable
+  scope: 可见
+  name: 同类物件须能一眼分开
+  source: skills/scene-tone-calibration/SKILL.md:77「同类物件必须能一眼分开（补丁／旧痕／编号对不上就是不同的机器）。」
+  ask: '同一类物件在两处出现时，是否用可辨识的差异（补丁、旧痕、编号）让观众一眼分清是不是同一件？
+
+    '
+  fail_hint: 给不同机器加上可区分标记（补丁、旧痕、编号），避免两台被写成同一台导致回收镜头失效。
+- id: comp_scene_self_consistent
+  scope: 可见
+  name: 同场景描述不自相矛盾
+  source: skills/scene-tone-calibration/SKILL.md:79「外面下着雨却有人在楼下玩、屋里灯全暗却在摆弄发光投影」
+  ask: '同一场景的地点、天气、光、已发生之事，是否存在互相矛盾的描述（如外面下雨却有人在楼下玩、灯全暗却在摆弄发光投影）？
+
+    '
+  fail_hint: 把矛盾的一句改掉——下雨就别写楼下玩耍，灯全暗就别写发光投影。
+- id: vis_t2v_anchor
+  scope: 可见
+  name: 文生视频静态锚点非空且入正文
+  source: skills/short-drama-video-prompts/SKILL.md:27「视频文档必须写非空「静态视觉锚点」，且把它原样纳入」
+  ask: '文生视频镜头是否写了非空“静态视觉锚点”，并把同一内容原样放进可复制正文？
+
+    '
+  fail_hint: 在文档字段和正文各写一份相同的静态锚点，删掉正文里“见上文”的指代。
+- id: vis_anchor_facts
+  scope: 可见
+  name: 锚点五项事实不写保持
+  source: skills/short-drama-video-prompts/SKILL.md:28「让提示词本身交代人物、造型、地点、构图和光线中本镜必要的事实。不得只写」
+  ask: '静态视觉锚点是否逐项写明人物、造型、地点、构图和光线，而不是只写 preserve、keep 或“保持已有外观”？
+
+    '
+  fail_hint: 把“保持已有外观”替换为五项具体描述：谁、穿什么、在哪、怎么构图、什么光。
+- id: vis_continuity_lock
+  scope: 可见
+  name: 连续性锁锁面入正文
+  source: skills/short-drama-video-prompts/SKILL.md:133「本镜命中的连续性锁，锁面原样出现在可复制正文里；颜色、材质、形制这类跨镜不变事实不靠模型记忆。」
+  ask: '本镜命中的连续性锁锁面是否原样出现在可复制正文中，颜色、材质、形制等跨镜不变事实是否逐项写出而未依赖模型记忆？
+
+    '
+  fail_hint: 把视觉设定里的锁面原文抄进正文对应主体描述，删掉“同上”或“保持前镜”的指代。
+- id: vis_exact_readable
+  scope: 可见
+  name: 画内文字四要素且不被全局禁字覆盖
+  source: skills/short-drama-video-prompts/SKILL.md:92「画内 `exact_readable` 逐字写明字符、语言、承载面和位置，不能用全局 `no-text`
+    覆盖。」
+  ask: '画内可读文字是否逐字给出字符、语言、承载面和位置，而没有用全局 no-text 覆盖？
+
+    '
+  fail_hint: 把“有招牌”改成招牌上的确切字符、语言、所在表面和画面位置。
+- id: vis_no_empty_scene
+  scope: 可见
+  name: 有人活动的场景无空桌空场
+  source: skills/ksrsdv7/SKILL.md:22「空桌=空场=死画面」
+  ask: '有人物活动的场景里，每个桌面、每组、每个区域是否都写有具体人物与动作，而不存在空桌、空场或无人区域？
+
+    '
+  fail_hint: '把“空桌”改成“靠窗一桌两人掰腕，酒碗随动作晃动”。
+
+    '
+- id: vis_character_count
+  scope: 可见
+  name: 人物声明写死人数
+  source: skills/ksrsdv7/SKILL.md:62「⑧ 人物声明：本条画面人物=逐人特征（服装/配饰/口音）·严格N人」
+  ask: '人物声明是否逐人写出服装、配饰、口音等特征，并写明本条严格 N 人？
+
+    '
+  fail_hint: '把“几个人”改成“三人：皮风衣宽肩者、暗红短发者、兜帽圆弧者，严格三人”。
+
+    '
+- id: vis_ref_anchor_line
+  scope: 可见
+  name: 参考图锚定逐张一行三要素
+  source: skills/ksrsdv7/SKILL.md:65「{{Image N}} 逐张一行：「仅提供XX」+「以该图为准严格保持一致」+「机位由正文定义（camera angle defined
+    by the shot text only）」；character sheet注明四视角同一人；状态差异（湿透等）归正文不进锚定」
+  ask: '参考图锚定是否逐张一行，分别写明仅提供什么、以该图为准严格保持一致、机位由正文定义三项？
+
+    '
+  fail_hint: '把“参考图1是场景”改成“{{Image 1}} 仅提供空间层次与光照参考，以该图为准严格保持一致；机位由正文定义（camera angle defined by the shot
+    text only）”。
+
+    '
+- id: vis_crowd_anchor
+  scope: 可见
+  name: 远景每人一个视觉锚点
+  source: skills/ksrsdv7/SKILL.md:115「远景/大场面防丢人：把每个必须在场的人写成"一个视觉锚点+一个组合关系"。」
+  ask: '远景或大场面里每个必须在场的人是否都有一个可辨识视觉锚点加一个组合关系（如三人结成一个紧凑小组）？
+
+    '
+  fail_hint: '把“人群走过”改成“三人结成紧凑小组：皮风衣宽肩、暗红发色一点、兜帽圆弧，被两翼灯火勾出轮廓”。
+
+    '
+- id: vis_ref_positive_only
+  scope: 可见
+  name: 锚定只正向声明提供什么
+  source: skills/ksrsdv7/SKILL.md:121「**只正向声明提供什么**："该图仅提供空间结构/材质/光照参考——本镜机位为XX，机位由正文定义（camera angle defined
+    by the shot text only）"」
+  ask: '参考图锚定是否只正向声明该图提供空间结构、材质或光照等参考内容，并写明机位由正文定义？
+
+    '
+  fail_hint: '把“该图是仰视构图”改成“该图仅提供空间结构与材质，机位由正文定义（camera angle defined by the shot text only）”。
+
+    '
+- id: vis_no_absent_character
+  scope: 可见
+  name: 不提及画面外角色
+  source: skills/ksrsdv7/SKILL.md:124「**画面不出现的角色不提及**（写了角色名=模型认为需要生成→角色复制根因）」
+  ask: '正文与锚定段是否没有提及画面中不出现的角色名字？
+
+    '
+  fail_hint: '删掉背景里不出现的“阿远”，只写“虚焦人影”。
+
+    '
+- id: vis_focus_ref_only
+  scope: 可见
+  name: 每镜只引用焦点角色形象图
+  source: skills/ksrsdv7/SKILL.md:125「**每Shot只引用画面焦点角色的@Image**，背景虚焦角色不引用不提名字，只写"虚焦人影"」
+  ask: '每个 Shot 是否只引用画面焦点角色的 @Image，背景虚焦角色只写虚焦人影而不引用、不提名字？
+
+    '
+  fail_hint: '把背景角色的“@Image 3”删掉，改成“画面深处一个虚焦人影”。
+
+    '
+- id: vis_crowd_empty_plate
+  scope: 可见
+  name: 人群场景参考图用无人版
+  source: skills/ksrsdv7/SKILL.md:128「人群场景参考图=无人版，人群全部由正文生成（锚定段声明deliberately empty）」
+  ask: '人群场景的参考图是否声明为无人版，人群全部由正文生成？
+
+    '
+  fail_hint: '在锚定段加“该场景图为 deliberately empty，人群全部由正文生成”。
+
+    '
+- id: vis_env_dynamics
+  scope: 可见
+  name: 每镜环境动态至少三四项
+  source: skills/ksrsdv7/SKILL.md:209「3. **环境动态必须写**：每Shot至少3-4个环境动态元素（风/灰尘/雾/光焰/水/生物）。2.5不自动补」
+  ask: '每个 Shot 是否至少写 3-4 个环境动态元素（风、灰尘、雾、光焰、水、生物）？
+
+    '
+  fail_hint: '给空镜补“风推雨帘、灰尘在光柱里翻、雾贴地爬、远处水光晃”。
+
+    '
+- id: vis_light_surface
+  scope: 可见
+  name: 角色光照表面五要素
+  source: skills/ksrsdv7/SKILL.md:210「4. **光照-表面交互**：每个可见角色写明主光源方向+照射部位+色温混合+反射光+阴影来源。不写=皮肤与环境脱节。**例外：场景参考强时本条停用**」
+  ask: '场景参考弱或无时，每个可见角色是否写明主光源方向、照射部位、色温混合、反射光、阴影来源？
+
+    '
+  fail_hint: '把“她站在光里”改成“窗光从左侧 45 度打在颧骨，色温偏冷，桌面反光补下颌，右脸落窗框阴影”。
+
+    '
+- id: vis_crowd_three_elements
+  scope: 可见
+  name: 每桌每组写死三要素
+  source: skills/ksrsdv7/SKILL.md:231「2. **每桌/每组写死**：人数+动作+事件三要素。写"两男掷骰爆笑""独眼客盯杯不语"，禁"人来人往/熙熙攘攘"笼统词」
+  ask: '每桌或每组路人是否写死人数、动作、事件三要素，且没有来来往往、熙熙攘攘这类笼统词？
+
+    '
+  fail_hint: '把“人来人往”改成“靠门一桌两男掷骰爆笑，柜台边独眼客盯杯不语”。
+
+    '
+- id: vis_bokeh_not_statue
+  scope: 可见
+  name: 焦外人物不是雕像
+  source: skills/ksrsdv7/SKILL.md:235「6. **虚焦听众不是雕像**：焦外人物也要写头/视线方向+肩微动+错峰反应——虚焦静立读起来像假人。」
+  ask: '焦外人物是否也写有头部或视线方向、肩微动与错峰反应，而不是静立如雕像？
+
+    '
+  fail_hint: '给虚焦人影补“头偏半寸，视线跟着说话人，肩随呼吸微动”。
+
+    '
+- id: vis_light_source_type
+  scope: 可见
+  name: 光源类型方向色温写死
+  source: skills/ksrsdv7/SKILL.md:277「- [ ] 光源错误 — 写死光源类型+方向+色温；闪回/特殊场逐镜确认，禁默认环境色」
+  ask: '每个镜头是否写死光源类型、方向、色温，且闪回或特殊场没有默认环境色？
+
+    '
+  fail_hint: '把“环境光”改成“主光等于左窗月光，色温 5600K，右脸落窗框阴影”。
+
+    '
+- id: vis_anchor_checklist
+  scope: 可见
+  name: 正文实体逐项有锚定
+  source: skills/ksrsdv7/SKILL.md:327「**挂图核对清单（执行方法·写完锚定段必跑）**——把正文（含站位声明）里出现的每个实体列成清单：角色/道具/场景结构逐项列出，逐一对照挂图，缺一个补一个。**但凡正文里出现的都得有锚定**。不要按"焦点角色+凑够张数"的思路定挂图——那是反复漏锚定的根因。参考图张数上限为锚定让位（6张8张照挂）」
+  ask: '正文（含站位声明）里出现的每个角色、道具、场景结构，是否都能在挂图中找到对应锚定，没有缺锚？
+
+    '
+  fail_hint: '把正文实体逐项列出，给缺锚的“旧皮革卡座”补挂局部场景图。
+
+    '
+- id: vis_character_ref_always
+  scope: 可见
+  name: 角色入画必挂形象图
+  source: skills/ksrsdv7/SKILL.md:328「**角色出镜必挂形象图**——角色身影入画就必须挂其形象参考图，哪怕只是画面深处静立的背景身影、虚焦半身。漏挂=该角色形象自由发挥，跨条对不上」
+  ask: '角色身影入画时（包括画面深处静立或虚焦半身），是否都挂了其形象参考图？
+
+    '
+  fail_hint: '给背景虚焦角色补挂形象图，哪怕只露半身。
+
+    '
+- id: vis_prop_ref
+  scope: 可见
+  name: 道具出镜必挂道具图
+  source: skills/ksrsdv7/SKILL.md:330「**道具出镜必挂道具图**——道具状态要与镜中状态对上（见下方两态冲突）」
+  ask: '出镜道具是否挂了道具图，且道具图状态与镜中状态一致？
+
+    '
+  fail_hint: '给开盖的箱子换挂开盖状态道具图，撤掉闭合箱图。
+
+    '
+- id: vis_prop_two_states
+  scope: 可见
+  name: 道具两态不混挂
+  source: skills/ksrsdv7/SKILL.md:331「**道具两态冲突**——同一道具的两张不同状态参考图（如闭合箱vs开盖箱）同时挂会互拆，模型出混合态。"只露一瞬"的镜不挂全貌参考图——全貌图是反向力，引导它提前露全貌。一瞬只写轮廓级文字描述，全貌锚定归专门的reveal镜挂」
+  ask: '同一道具的两种状态参考图是否没有同时挂，只露一瞬的镜是否没有挂全貌图？
+
+    '
+  fail_hint: '把闭合箱与开盖箱两张图撤掉一张；一瞬镜只写轮廓文字，全貌图留给 reveal 镜。
+
+    '
+output_format: '逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；
+
+  **不要引用证据原文**，不通过只写「缺失：≤15 字」；引不出原文写「无证据」并按不通过处理。
+
+  1. 【持物连续性】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  2. 【正文主体数不超声明】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  3. 【资产绑定】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  4. 【防穿模（禁复杂肢体纠缠）】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  '
+retired:
+- id: prop_identity
+  reason: 导演 2026-12-06：未经要求不许自造规则。技能里没有对应原文，故撤。

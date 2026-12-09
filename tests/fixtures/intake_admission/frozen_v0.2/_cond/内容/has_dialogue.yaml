@@ -1,0 +1,5 @@
+unit: has_dialogue
+axis: 内容
+条件: has_dialogue
+layer: 条件
+items: []

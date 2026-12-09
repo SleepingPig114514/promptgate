@@ -1,0 +1,81 @@
+unit: realistic
+axis: 画风域
+条件: realistic
+layer: 条件
+items:
+- id: style_color_physics
+  layer: L5
+  scope: 风格
+  name: 色调落到光色物理
+  source: skills/ksrsdv7/SKILL.md:56「② 色调：主色调——具体光色物理（光区/反光/交界线）」
+  ask: '色调段是否写出主色调对应的光区、反光与明暗交界线，而不只写颜色名？
+
+    '
+  fail_hint: '把“冷蓝色调”改成“窗光在左脸形成冷蓝光区，桌面反光偏青，鼻梁右侧一道暖暗交界线”。
+
+    '
+  tag: 画风域/realistic
+- id: style_live_action_lock
+  layer: L5
+  scope: 风格
+  name: 电影质感锁定句
+  source: skills/ksrsdv7/SKILL.md:58「④ 电影质感锁定：Live action, not animation, not CGI, not game engine. Physical
+    camera, anamorphic lens, shallow depth of field, 180-degree shutter angle, 24fps cinematic motion
+    blur」
+  ask: 'STYLE LOCK 是否逐字包含 Live action, not animation, not CGI, not game engine，并写出物理摄影机、变形宽银幕、浅景深、180度快门、24fps运动模糊？
+
+    '
+  fail_hint: '补成“Live action, not animation, not CGI, not game engine. Physical camera, anamorphic lens,
+    shallow depth of field, 180-degree shutter angle, 24fps cinematic motion blur”。
+
+    '
+  tag: 画风域/realistic
+- id: vis_practical_light_list
+  layer: L5
+  scope: 可见
+  name: 光源清单与无额外补光
+  source: skills/ksrsdv7/SKILL.md:59「⑤ 物理照明锁定：Practical Light only——光源清单（主光/底光/线光·无额外补光）」
+  ask: '物理照明段是否列出主光、底光、线光等场景内可见光源清单，并声明无额外补光？
+
+    '
+  fail_hint: '把“打光好看”改成“主光等于桌上油灯，底光等于灶膛余烬，线光等于门缝月光，无额外补光”。
+
+    '
+  tag: 画风域/realistic
+- id: vis_light_authority_six
+  layer: L5
+  scope: 可见
+  name: 光源权威块六句式
+  source: skills/ksrsdv7/SKILL.md:135「**光源权威法（风格外包·胜诉配置原样复制，不猜哪句起效）**：场景参考强时，影调/亮度/色彩/明暗比例权威全部让渡场景参考图。⑤物理照明=**光源权威块**，六句式逐句进文：」
+  ask: '场景参考强时，⑤物理照明是否逐句写入六句光源权威：光只来自场景参考、按参考影调亮度色彩明暗比例执行、人物光只是参考光落点、无白光顶光冷白光棚拍光及人物专属光、发光道具不产生额外照明、画面亮度不高于参考？
+
+    '
+  fail_hint: '把⑤段补成六句光源权威块，删掉人物专属光和补光描述。
+
+    '
+  tag: 画风域/realistic
+- id: wri_light_silence
+  layer: L6
+  scope: 写法
+  name: 正文光沉默律
+  source: skills/ksrsdv7/SKILL.md:142「**正文光沉默律**：权威块之外，镜头正文零光描述——发光物只写事件（点燃/吹灭/还在烧/还在晃），禁「照亮/打亮/漫过来/映亮/洒在脸上」类照明动词；环境光的呈现全部交给参考图本身（实测胜出版
+    7 镜正文零光词）。」
+  ask: '光源权威块之外，镜头正文是否零照明动词（照亮、打亮、漫过来、映亮、洒在脸上），发光物只写点燃、吹灭、还在烧、还在晃等事件？
+
+    '
+  fail_hint: '把“烛光照亮她的脸”改成“烛火还在烧，火苗晃了一下”。
+
+    '
+  tag: 画风域/realistic
+- id: tail_brightness_anchor
+  layer: L4
+  scope: 尾镜
+  name: 末镜亮度锚
+  source: skills/ksrsdv7/SKILL.md:143「**尾镜亮度锚**：末镜写「画面亮度保持[参考]的暗度，不再变暗」——防结尾压黑或提亮。」
+  ask: '末镜是否写有画面亮度保持参考暗度、不再变暗的亮度锚？
+
+    '
+  fail_hint: '在末镜末尾补“画面亮度保持场景参考的暗度，不再变暗”。
+
+    '
+  tag: 画风域/realistic

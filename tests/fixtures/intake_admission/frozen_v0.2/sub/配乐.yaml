@@ -1,0 +1,111 @@
+unit: 配乐
+layer: SUB 配乐
+layer_desc: 有音乐时才判：动态弧线、编制、标签互斥
+applies_if: always
+trigger:
+- 配乐
+- 音乐
+- BGM
+- 主题曲
+- 插曲
+- 配乐轨
+items:
+- id: mu_arc
+  name: 写动态弧线不写曲风标签
+  ask: "【技能原文】songwriting:170\nDESCRIBE THE JOURNEY, not just the genre:\n```\n\"Begins as a haunting whisper over sparse piano. Gradually layers\n in muted brass. Builds through the chorus with full orchestra.\n\
+    \ Second verse erupts with raw belting intensity. Outro strips back\n to a lone piano and a fragile whisper fading to silence.\"\n```\n【按原文判】音乐描述有没有可分段的进程（起→加层→堆叠→爆发→收薄）？只有静态标签判不通过。"
+  source: creative/songwriting-and-ai-music/SKILL.md:170
+  owner: L6
+  spec: 配乐
+- id: mu_seven
+  name: 七维齐全＋BPM/调
+  ask: '【技能原文】songwriting:160,183
+
+    Genre + Mood + Era + Instruments + Vocal Style + Production + Dynamics
+
+    【按原文判】曲风/情绪/年代/乐器/人声/制作/动态 七项是否齐全？缺项列出。有偏好时是否写了 BPM 与调？'
+  source: creative/songwriting-and-ai-music/SKILL.md:160,183
+  owner: L6
+  spec: 配乐
+- id: mu_tags
+  name: 标签不自相矛盾且≤8
+  ask: '【技能原文】songwriting:221
+
+    Keep to 5-8 tags per section max — too many confuses the AI.
+
+    Don''t contradict yourself ([Calm] + [Aggressive] in same section).
+
+    【按原文判】同段是否同时出现互斥标签（Calm + Aggressive）？标签数是否超过 8 个？'
+  source: creative/songwriting-and-ai-music/SKILL.md:221
+  owner: L6
+  spec: 配乐
+- id: mu_no_artist
+  name: 禁艺人/作品名
+  ask: "【技能原文】songwriting:181\n\"1960s Cold War spy thriller brass\" not \"James Bond style\"\n  \"90s grunge\" not \"Nirvana-style\"\n- Specify BPM and key when you have a preference\n- Use Exclude Styles\
+    \ field for what you DON'T want\n- Unexpected genre combos can be gold: \"bossa nova trap\",\n  \"Appalachian gothic\", \"chiptune jazz\"\n- Build a vocal PERSONA, not just a gender:\n  \"A weathered\
+    \ torch singer with a smoky alto, slight rasp,\n   who starts vulnerable and builds to devastating power\"\n【按原文判】有没有写艺人、乐队或作品名？有判不通过（写年代与声音特征代替）。"
+  source: creative/songwriting-and-ai-music/SKILL.md:181
+  owner: L6
+  spec: 配乐
+- id: mu_phonetic
+  name: 专名重拼、数字拼写
+  ask: '【技能原文】songwriting:236
+
+    PHONETIC RESPELLING:
+
+    - Spell words as they SOUND: "through" -> "thru"
+
+    - Proper nouns are highest failure rate — test early
+
+    - "Nous" -> "Noose" (forces correct pronunciation)
+
+    - Hyphenate to guide syllables: "Re-search", "bio-engineering"
+
+    【按原文判】歌词里的专名是否按发音重拼？数字是否拼成英文单词（24/7 → twenty four seven）？'
+  source: creative/songwriting-and-ai-music/SKILL.md:236
+  owner: L6
+  spec: 配乐
+- id: mu_no_pad
+  name: 禁垫乐式描述
+  ask: '【技能原文】h3-continuation-chain:1012
+
+    - **`non_diegetic_music` 写 `N/A`**（作者就是这么写的）。写氛围垫乐等于让每段各带一个起音，接缝处必断。
+
+    - **给足具体环境声**：风、水、剑鸣、布料。不写 `silent` / `no vocals`——那是命令它保持安静，人声自然没空间靠的是环境声足够具体，不是靠压。
+
+    - **段尾落一个具体小音效**（推水、袖子甩、剑尖挑水、光点触水）。这条只影响听感细节，改它不解决接缝跳变，别把它当修法。
+
+    - 每段 `retention_analysis` 复述上一段末帧的姿态。
+
+    - **不要用「闭环 / 回到起点 / 重新开始」表达「段间不断」**。写 `the revolution is a closed loop that begins again without ever stopping` 这类句子，模型会照字面把动作做成周期循环（实测 1.5 秒一圈，第 106 帧又回到第 70 帧的姿态，用户直接看出来）。要连续就写**单向推进**：`never turning
+    back`、新的树干不断从画面远端进来、已走过的位置不再回到视野、相机只往一个方向漂而不回摆。检查判据：提示词里搜 `loop` / `begins again` / `back to the start`，出现就改。
+
+    - **身份必须靠点名 `<Picture N>`，只写文字描述不管用。** 参考图的权重取决于提示词有没有引用它：只写「white hair, golden eyes, white hanfu」这类纯描述，参考图退化成弱提示，出来是一张通用脸（用户一眼判「不像」）；写成 `<Subject 1> is the woman in <Picture 1>, preserving her …` 才把主体绑到图上。V1
+    `reference_image` 走的正是 `minimax_ref_items` 入口，提示词里不点名等于这张图白接。判据：提示词里必须出现 `<Picture 1>`，且 `subject_definitions` 第一句是「是图 N 里的那个人」。
+
+    - **画风要锁，就单独写一段 `art_style:`，点名对照哪张图并枚举具体特征。** 只写「same art style as the reference」太模糊，模型会给自己最保守的答案。可用形状：`Match the rendering of <Picture 3> exactly and keep it for the whole shot.` + 线描粗细（是否粗描边）、上色方式（平涂色块
+    vs 过渡渐变）、饱和度与主色、硬阴影有无、材质表现（发丝细线 / 半透纱），再加排除项（`no cel-shading` / `no photoreal` / `no 3D or CGI look`）。**前提是对照的那张图真的在参考槽里**——否则这一段只是在描述模型看不到的图。
+
+    【按原文判】是否写了「氛围垫乐/背景铺底」这类无事件音乐？非续段脚本应写 N/A。'
+  source: creative/h3-continuation-chain/SKILL.md:1012
+  owner: L6
+  spec: 配乐
+- id: mu_volume
+  name: 音乐音量与台词不打架
+  ask: '【原文待补·出处与判据不符】出处 h3-prompt-guide:60 讲的是 non_diegetic_music 填 N/A，不是「音乐音量与台词不打架」。
+
+    原压写：有台词时是否交代音乐压低或让位？没交代判不通过。'
+  source: h3-prompt-guide:60
+  owner: L3
+  spec: 配乐
+- id: mu_tail
+  name: 音乐收尾不抢尾帧
+  ask: '【原文待补·出处与判据不符】出处 songwriting:170 讲的是动态弧线写法，不是「音乐收尾不抢尾帧」。
+
+    原压写：段尾音乐是否有收束（收薄/留白），而不是硬切？没有判不通过。'
+  source: creative/songwriting-and-ai-music/SKILL.md:170
+  owner: L6
+  spec: 配乐
+output_format: "  逐项一行，按编号对齐；判定只写 通过/不通过/不适用；**不要引用证据原文**，不通过只写「缺失：≤15 字」。\n  1. 【写动态弧线不写曲风标签】<通过/不通过/不适用> ｜ 缺失：<≤15 字>\n  2. 【七维齐全＋BPM/调】<通过/不通过/不适用> ｜ 缺失：<≤15 字>\n  3. 【标签不自相矛盾且≤8】<通过/不通过/不适用> ｜ 缺失：<≤15\
+  \ 字>\n  4. 【禁艺人/作品名】<通过/不通过/不适用> ｜ 缺失：<≤15 字>\n  5. 【专名重拼、数字拼写】<通过/不通过/不适用> ｜ 缺失：<≤15 字>\n  6. 【区分画内/画外音乐】<通过/不通过/不适用> ｜ 缺失：<≤15 字>\n  7. 【禁垫乐式描述】<通过/不通过/不适用> ｜ 缺失：<≤15 字>\n  8. 【音乐音量与台词不打架】<通过/不通过/不适用>\
+  \ ｜ 缺失：<≤15 字>\n  9. 【音乐收尾不抢尾帧】<通过/不通过/不适用> ｜ 缺失：<≤15 字>\n"

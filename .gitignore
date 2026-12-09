@@ -21,3 +21,7 @@ skills/fight-video-create/
 # ---- 历史备份 / 已封死的旧通道目录 ----
 rules/
 rulesets/*/_bak_*/
+
+# ---- 私有本地存档 / 私有判据：永不推送（详见 docs/自用私有判据.md） ----
+local/
+rulesets/_private_*/

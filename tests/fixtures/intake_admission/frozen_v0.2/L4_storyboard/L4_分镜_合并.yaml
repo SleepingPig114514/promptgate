@@ -1,0 +1,629 @@
+unit: 分镜（合并）
+layer: L4 分镜
+layer_desc: 各条带 scope（几何与机位/构图），全部判。
+applies_if: always
+items:
+- id: sb_camera_five
+  scope: 几何与机位
+  name: 机位五数写死
+  source: skills/h3-prompt-writing/SKILL.md:131「一记硬切 ＋ 机位三数（水平方位角／俯仰角／机位高度）」 ＋ skills/h3-prompt-writing/SKILL.md:164「承重句＝机位三数、焦段与机位距离、露出限制、运动三件、数量封口句——这些是验证过才留下的，不是描写冗余」 ＋ 用户准则：可归因要求（水平角/俯仰角/高度三个数都要写死，写错看片能指着说「该 20 度你写成
+    45」）
+  ask: '每个 [Shot] 是否写清五项？
+
+    ① 水平方位角：与场景某条线成多少度，或 dead centre on <Subject N>
+
+    ② 俯仰角：tilted N degrees up/down，或 eye level
+
+    ③ 高度：镜头在什么高度（眼平／胸高／腰高／具体米数／低于头部）
+
+    ④ 距离：距主体或距桌边多少米
+
+    ⑤ 焦段：多少 mm
+
+    逐镜列出五项，缺哪项写「缺」。
+
+
+    同时查自相矛盾：
+
+    · eye level 与 tilted N degrees down 同时出现（eye level 就是 0 度，不能再俯）
+
+    · 水平方位角与"正对/侧身"的描述冲突
+
+    · 距离与景别不匹配（3.2 米写 MCU）
+
+    '
+  fail_hint: 五项缺一不可；有矛盾项必须指出
+  verify:
+    require_all:
+    - name: 水平方位
+      pattern: (?i)(dead cent(?:re|er)|front[ -]on|facing|\d+\s*degrees?\s*(?:to|off|from)|成\s*\d+\s*度|度夹角|正右方|正前方)
+    - name: 俯仰
+      pattern: (?i)(tilt\w*\s*\d+\s*degrees?|eye level|high angle|low angle|overhead|仰\s*\d+\s*度|俯\s*\d+\s*度|平视)
+    - name: 高度
+      pattern: (?i)(eye level|waist height|chest height|knee height|\d+(?:\.\d+)?\s*metres? (?:high|up|above)|sits? (?:below|above) the head|below the head|above the head|低于头部|高于头部|腰部高度|齐胸|齐眉)
+    - name: 距离
+      pattern: (?i)(\d+(?:\.\d+)?\s*met(?:re|er)s?\b|\d+(?:\.\d+)?\s*米)
+    - name: 焦段
+      pattern: (?i)(\d{2,3}\s*mm)
+  spec: 空间
+- id: geo_frame_fit
+  scope: 几何与机位
+  name: 机位能否装下写到的动作
+  source: tools/framing_calc.py（视场角→可见宽度→能装几个主体） ＋ skills/ksr-director-plus/references/ksr_principles.md:100「原则 25」第三步：机位物理反推
+  ask: '读上游上下文「【脚本已算好的机位数字】」段里本镜的画框高度区间与覆盖米数（已含 脚/地面 0.0 m、膝 0.45、腰 1.0、胸 1.3、头顶 1.7 的逐个对照），核对正文写到的动作与身体部位有没有落出画框。
+
+    必须给出算出来的数字（覆盖多少米、主体占画面百分比）。
+
+    '
+  fail_hint: 主体尺寸/动作落点超出覆盖范围
+  verify: null
+  spec: 空间
+- id: geo_visible_action
+  scope: 几何与机位
+  name: 写的动作这个景别拍不拍得到
+  source: skills/ksr-director-plus/references/ksr_principles.md:100「原则 25 俯视空间演算」三步：三维搭景→二维投影→机位物理反推 ＋ skills/h3-prompt-writing/SKILL.md:296「控制粒度」：可数、可量、可指认的写死
+  ask: '正文写了哪些动作？逐条判断动作发生的高度与位置，是否落在该景别的画面内。
+
+    注意：CU/ECU 只到面部与上胸，桌面高度、腰部以下、脚下都会出画。
+
+    举例：50mm／1.2 米、16:9 → 竖向约 0.49 米；坐姿眼高 1.2 米时画框约覆盖 0.95–1.45 米，
+
+    桌面 0.75 米在画框下沿之外。
+
+    逐条给结论，并指出要装下它该怎么改（退多远／换什么焦段／改什么俯仰）。
+
+    '
+  fail_hint: 动作发生在画面覆盖范围之外
+  verify: null
+  spec: 空间
+- id: geo_cu_overload
+  scope: 几何与机位
+  name: 景别越紧动得越少
+  source: skills/ksr-director-plus/references/acting_craft.md:114「CU过载 | 特写还做全脸戏 | 景别越紧动得越少：只有眼和思想」 ＋ skills/ksr-director-plus/references/acting_craft.md:123「CU上一个干净情绪没有矛盾读作合成」
+  ask: '先读脚本给的画幅覆盖与机位五数（上游上下文「【脚本已算好的机位数字】」），据此确定本镜真实景别，再判：正文写的动作数量与幅度是否超过这个景别能看清的上限？
+
+    CU/ECU 下同时写三四件事就看不全；MLS 及以上可以装多点但细节看不清。
+
+    超载就判不通过，并指出哪些动作该删或挪到别的镜。
+
+
+    **景别以机位五数为准**：先看该镜的距离／焦段／画框覆盖（上游上下文里有脚本算好的米数），再判是不是真的 CU。3.0 m 以上、35 mm 的镜头一律按 MLS 处理，不得按 CU 判「装不下微动作」。
+
+    **以下不算过载**：嘴角的一次动作、一次咀嚼、一次抬眼——这些在 MLS 上可作为「细节看不清」被容忍，除非该镜只剩这些微动作、没有任何可看的主动作。'
+  fail_hint: 写了这个景别看不清的动作数量
+  verify: null
+  spec: 空间
+- id: sb_axis
+  scope: 几何与机位
+  name: 轴线是否一致
+  source: skills/ksr-director-plus/references/ksr_principles.md:104「原则 26 九宫格焦点交点+轴线同侧铁律」 :105「一场戏内所有机位站轴线同一侧，特写镜也要先锚定机位侧再拍——180度越轴=观众方向感崩塌」 ＋ skills/cinema-director/references/29_调度图圣经 §一 要素 5（轴线：180°线用点线画出，机位纪律标注在图上）
+  ask: "判断相邻两镜有没有跳轴。步骤：\n① 先看前镜有没有在画面里确立两人的左右关系。若前镜是单人正打、另一人只在画外，\n   则前镜并没有确立左右关系，后镜不存在「翻转」的问题。\n② 若前镜确立了左右，检查后镜的主体左右顺序是否与前镜一致。\n③ 检查机位变化是否跨过两人之间的连线（180° 线）。\n注意：正文里写 different axis 不等于越轴——要判的是实际机位关系。\n\
+    但若正文写了 different axis 这类字样，即使实际没越轴，也可能被生成模型理解成越轴，\n这种情况要单独指出「措辞有歧义」。\n单镜或无人物关系时判「不适用」。\n"
+  fail_hint: 后镜主体左右顺序与前镜相反，且前镜已确立左右关系
+  verify: null
+  spec: 机位构图
+- id: cam_no_profile_90
+  scope: 几何与机位
+  name: 禁纯侧面 90°
+  source: skills/ksrsdv7/SKILL.md:193「禁纯侧面90°构图，全部3/4角度或斜侧角度」
+  ask: '逐镜检查机位与主体的夹角：
+
+    写「纯侧面」「profile shot」「90 degrees to the subject」→ 判不通过。
+
+    合格：3/4 角度或斜侧角度（约 20-70 度之间）。
+
+    写成 dead centre / front-on 是可以的，唯独纯 90 度侧面是禁区。
+
+    '
+  fail_hint: 纯侧面 90°——模型会给出扁平的剪影式构图
+  verify: null
+  spec: 机位构图
+- id: comp_three_layers
+  scope: 构图
+  name: 三层画面是否真的三层
+  source: skills/ksr-director-plus/references/ksr_principles.md:30「原则 6 每镜三层：前景虚焦+画面焦点+背景虚焦，写死内容」 ＋ skills/ksr-director-plus/SKILL.md:33／:60／:75（三层写死的三处重复强调） ＋ skills/h3-prompt-writing/references/cinematic-shot-doctrine.md:28「前景必须有层次（草穗、栏杆、肩膀、玻璃）；前景虚化制造「透过什么在看」」
+  ask: '正文是否真的写出三层：前景（虚焦的物件：杯沿／肩／栏杆／草穗）、
+
+    焦点层（主体）、背景（虚焦的环境）？分别引前景句、焦点句、背景句。
+
+    如果 foreground 与 background 形容的是同一个东西，或者只有两层，判不通过。
+
+    景别 MCU 及以下时前景可以只是虚焦的肩或餐具，仍要存在。
+
+    '
+  fail_hint: 三个词都有但指的是同一个东西——实际只有一层
+  verify: null
+  spec: 机位构图
+- id: comp_ratio
+  scope: 构图
+  name: 主体占比与负空间
+  source: skills/h3-prompt-writing/references/cinematic-shot-doctrine.md:29「主体占画面 40–60%，留 30–50% 负空间，默认不居中（除非故意对称）」
+  ask: '判断三件事：
+
+    ① 主体占画面比例是否在 40-60%（凭描述估算，给出百分比）？
+
+    ② 负空间是否留出 30-50%？在画面的哪一侧？
+
+    ③ 前景有没有层次（虚焦物件在前）？
+
+    只写「居中」「特写」而不给比例与层次的，判不通过。
+
+    '
+  fail_hint: 主体占满整幅、没有前景层次、没有负空间
+  verify: null
+  spec: 机位构图
+- id: comp_design
+  scope: 构图
+  name: 构图是否服务叙事
+  source: skills/h3-prompt-writing/references/cinematic-shot-doctrine.md:58-64「情绪→镜头（先定情绪，再选组合）」表 （孤独＝负空间+背对/剪影+低饱和；不安＝荷兰角+强对比+深阴影；权力＝仰角+对称+顶光+深焦；亲密＝浅景深+近景+柔光；纪实＝手持+自然光+颗粒）
+  ask: "这个构图是为了什么？判断：\n① 构图形式（居中/偏左/偏右/对角/对称）与要传达的东西是否匹配？\n   （权力＝仰角＋对称＋顶光；孤独＝负空间＋背对或剪影；不安＝荷兰角＋强对比）\n② 有没有该用某种构图而没用（比如一个孤立的人却给了居中满幅）？\n构图与叙事意图相悖，判不通过。\n"
+  fail_hint: 构图与这场戏要传达的东西相反
+  verify: null
+  spec: 机位构图
+- id: comp_visual_hook
+  scope: 构图
+  name: 视觉钩子三眼序列
+  source: skills/ksrsdv7/SKILL.md:179「### Visual Hook三眼序列：观众视线路径」 :181「每镜设计观众观看顺序——第一眼（最亮/最独特形状，通常=角色Attention对象）→第二眼（人物）→第三眼（环境）→最后发现（情绪）。序列从「钩住」走向「读懂」，与三层画面+错峰0.2s配合：前景虚焦先入眼，焦点层承载Attention。」 ＋ skills/ksrsdv7/references/moment-attention.md（完整英文句式库）
+    ※ 更正：此前版本误标为「工具推论·查不到原文」，是错的——原文一直在 skills/ksrsdv7:179，是当时没查到。
+  ask: '这一镜有没有设计观众的观看顺序（三眼序列）：
+
+    第一眼＝最亮或最独特形状的东西（通常就是角色的注意力对象）
+
+    第二眼＝人物
+
+    第三眼＝环境
+
+    最后＝情绪（前面三眼铺完之后观众才发现的那个东西）
+
+    判断：
+
+    ① 正文有没有写出「第一眼看到什么」（最亮/最独特）？
+
+    ② 三眼顺序是从「钩住」走向「读懂」，还是全平（没主次）？
+
+    ③ 前景虚焦有没有先入眼、焦点层承载注意力？
+
+    三眼全平、没有先后主次，判不通过。
+
+    '
+  fail_hint: 画面没有视觉钩子——观众第一眼不知道看哪
+  verify: null
+  spec: 机位构图
+- id: cut_separate
+  scope: 构图
+  name: 切点与叙事断点必须错开
+  source: skills/ksr-director-plus/references/ksr_principles.md:121-123「原则 30 硬切切点两型：关键词切反应+动作接力切」 :122「切点选择二分法：①关键词切反应镜——台词关键词落地瞬间切听者；②动作接力切——动作起点在A镜、落点在B镜，动作本身做剪辑缝合线」 :123「切点不是「镜头该换了」的技术动作，是注意力的跳转指令」
+  ask: '找出所有切点（[Shot 2] 及之后的每一处切换），判断：
+
+    切点落的那一拍，与叙事断点（一个动作完成、一件事做完了）是不是同一个点？
+
+    如果切点正好切在「事情刚做完」那一拍，等于用切换代替了收尾，判不通过。
+
+    正确做法：切点落在动作还在进行的那一拍（the cut lands while that turn is still moving）。
+
+    单镜无切点时判「不适用」。
+
+    '
+  fail_hint: 切点与叙事断点重合——用切换代替收尾，动作会被切碎
+  verify: null
+  spec: 机位构图
+- id: cut_landing
+  scope: 构图
+  name: 切点要写明落点
+  source: skills/ksr-director-plus/references/ksr_principles.md:122「动作接力切——动作起点在A镜、落点在B镜（伸手→开罐/放箱→落箱），动作本身做剪辑缝合线」 ＋ skills/h3-prompt-guide/SKILL.md:134「§3.1 镜头与转场：无时间轴」
+  ask: '每个切点是否写明它落在哪一拍（cuts on X / the cut lands while Y）？
+
+    只写「硬切」而不说切在哪一拍的，判不通过。
+
+    并检查：写的落点与正文的动作描写是否一致（不能一边说切在转头，正文却没写转头）。
+
+    '
+  fail_hint: 切点没写落点，或落点与正文动作对不上
+  verify: null
+  spec: 机位构图
+- id: shot_one_thing
+  scope: 构图
+  name: 一镜一事
+  source: skills/h3-prompt-writing/references/cinematic-shot-doctrine.md:21「三、一镜一事」 :23「一个核心动作、一个主运镜，动作路径可追踪：从哪进画 → 怎么动 → 落到哪（蛇从右入画→直冲→扑空沿左下入草）。写不出这条路径，就是没设计。」 ＋ skills/h3-prompt-writing/SKILL.md:105「一镜一件事」
+  ask: '这一镜有几个核心动作、几个主运镜？
+
+    判据：一个核心动作 ＋ 一个主运镜。两件大事挤在一镜里 → 判不通过。
+
+    再查动作路径能不能追踪：从哪进画 → 怎么动 → 落到哪。
+
+    写不出这条完整路径（只有「他打了一下」）→ 判不通过。
+
+    '
+  fail_hint: 一镜多事，或动作路径写不出（没设计）
+  verify: null
+  spec: 机位构图
+- id: shot_opening_frame
+  scope: 构图
+  name: 开场构图避雷
+  source: skills/h3-prompt-guide/SKILL.md:141「### 3.2 开场构图避雷」 :143「开场禁止"两人面对面站立""正对镜头并排而立"这类死板对称构图」 :144「优先用：低角度 / 高角度、前景遮挡、浅景深焦点偏移、斜向纵深、局部特写切全貌、运动中的抓拍构图」
+  ask: '如果这一段是 [Shot 1]（开场镜），检查构图是不是踩了雷：
+
+    写「两人面对面站立」「正对镜头并排而立」这类死板对称 → 判不通过。
+
+    合格的开场要有：低/高角度、前景遮挡、浅景深焦点偏移、斜向纵深、局部特写切全貌、运动中的抓拍——至少一项。
+
+    '
+  fail_hint: 开场死板对称——第一眼就廉价
+  verify: null
+  spec: 机位构图
+- id: shot_size_adjacent_ban
+  scope: 构图
+  name: 相邻镜景别禁区
+  source: skills/ksrsdv7/SKILL.md:189「相邻镜景别禁区：中景后禁接中景或中近景——相似景别相邻切换=生硬，绝对禁区；相邻镜景别必须落在可区分档位，情绪递进段用连续跨档收紧（中近→近→特写）」
+  ask: '先看这一对相邻镜是不是同一机位续接（正文或镜头表写明 same camera position / 续接 / 不换机位）：是 → 这一对跳过，同景别续接是设计，不算违规。
+
+    其余相邻两镜：中景后接中景 或 中景后接中近景 → 判不通过（相似景别相邻切换＝生硬，绝对禁区）。
+
+    合格：相邻两镜的景别必须落在可区分的档位（跨档）。
+
+    情绪递进段可以是连续跨档收紧（中近→近→特写），但每一档要能看出来不同。
+
+    '
+  fail_hint: 相邻镜景别太像——剪起来会“跳”
+  verify: null
+  spec: 机位构图
+- id: shot_change_two
+  scope: 构图
+  name: 每镜至少改变两项
+  source: skills/ksrsdv7/SKILL.md:188「每镜至少改变2项：shot function / size / angle / move」
+  ask: '逐对检查相邻两镜：这一镜相对前一镜，改变了哪几项？
+
+    四项可选：镜头的职能（shot function）／景别（size）／角度（angle）／运镜（move）。
+
+    只改一项或一项没改 → 判不通过（等于同一个镜头拍了两遍）。
+
+    '
+  fail_hint: 相邻镜差别太小——观众看不出换了个镜头
+  verify: null
+  spec: 机位构图
+- id: sb_social_decline_rhythm
+  scope: 分镜
+  name: 社会冷清用递减节奏堆叠
+  source: skills/scene-tone-calibration/SKILL.md:44「人一个个回家、摊子一个个收、声音一层层少下去。」
+  ask: '表现社会失去生气时，提示词是否用「人一个个回家、摊子一个个收、声音一层层少下去」这类可数的逐层递减镜头，而不是用一句态度词概括？
+
+    '
+  fail_hint: 把「冷清、萧条」这类态度词改成逐层递减的可数镜头（人、摊、声三个层次依次减少）。
+- id: sb_no_comedy_in_key_scene
+  scope: 分镜
+  name: 名场面不加喜剧调味
+  source: skills/scene-tone-calibration/SKILL.md:60「并在它开始的那一帧把喜剧元素全部收掉。」
+  ask: '已经写对的重场／名场面，是否没有掺入搞笑动作，且喜剧元素在它开始的那一帧已全部收掉？
+
+    '
+  fail_hint: 把名场面里的搞笑动作移到它之前，并在它开始那一帧收掉所有喜剧元素。
+- id: sb_event_not_replayed
+  scope: 分镜
+  name: 已完成事件不复演
+  source: skills/scene-tone-calibration/SKILL.md:78「等于把时钟拨回去——比写错细节严重，因为它毁的是因果顺序。」
+  ask: '相邻两幕按时间读一遍，是否出现「前一幕已完成的事，在下一幕又从头演一遍」的复演（把时钟拨回去）？
+
+    '
+  fail_hint: 把已经收尾的事件改成直接承接结果，不再重演过程，保住因果顺序。
+- id: sb_no_seconds_in_body
+  scope: 时间轴
+  name: 镜头正文不写秒数
+  source: skills/h3-prompt-guide/SKILL.md:144「- 后续镜头只写 `[Shot 2]`、`[Shot 3]`……**绝对不写 `At 00:03.500`**。」
+  ask: '镜头正文里是否只出现 `[Shot N]` 标记，没有任何秒数（如 `At 00:03.500`、`0.0-1.0s`）？
+
+    '
+  fail_hint: 删掉正文中的秒数，把时间推进改成 `first beat / then / finally` 或直接用 `[Shot N]` 切分。
+- id: sb_standard_cut_phrases
+  scope: 转场
+  name: 切镜只用标准切法
+  source: skills/h3-prompt-guide/SKILL.md:145「- 标准切法：`the camera cuts to`、`the shot cuts to`、`the shot
+    transitions to`、`the shot changes to`、`the shot switches to`。仅当明确要求时才用 cross-dissolve / fade / wipe。」
+  ask: '切镜是否使用 `the camera cuts to`、`the shot cuts to`、`the shot transitions to`、`the shot changes to`、`the
+    shot switches to` 之一，且未在无明确要求时使用 cross-dissolve / fade / wipe？
+
+    '
+  fail_hint: 把非标准转场句改成 `the shot cuts to ...`，把 cross-dissolve / fade / wipe 改为硬切或按需求保留并在交付说明中注明。
+- id: sb_cut_brings_new_info
+  scope: 切镜动机
+  name: 每次切镜必须带来新信息
+  source: skills/h3-prompt-guide/SKILL.md:146「- 一次切镜必须带来新信息（主体、空间、状态、视点、时间）。若只想改变景别或轻微角度，用运镜解决，不切镜。」
+  ask: '每一次切镜是否都带来新信息（主体、空间、状态、视点或时间发生变化），而不是只改变景别或轻微角度？
+
+    '
+  fail_hint: 把只改景别/角度的切镜改成运镜（如 `The camera pushes in ...`），或给该镜头加入新的主体、空间、状态信息。
+- id: cam_movement_natural_phrase
+  scope: 运镜
+  name: 运镜写成自然英文动作
+  source: skills/h3-prompt-guide/SKILL.md:175「必须写成镜头内的自然英文动作，不得在句尾堆叠标签：」
+  ask: '运镜是否写成镜头内的自然英文动作，包含运动类型并在需要时带幅度与速度（如 `The camera pushes in with small amplitude at fast speed
+    toward ...`），而不是在句尾堆叠标签？
+
+    '
+  fail_hint: 把句尾堆叠的 `Push In, fast` 改写成 `The camera pushes in at fast speed toward ...`。
+- id: sb_i2va_first_frame_anchor
+  scope: I2VA
+  name: 首帧锚定先于新动作
+  source: skills/h3-prompt-guide/SKILL.md:228「`<Picture 1>` 是 0.00 秒的真实首帧，属于 `[Shot 1]`。先建立图中的风格、主体、构图、场景锚点，再写后续动作；身份、服装、颜色、关键道具、空间关系必须保持一致。」
+  ask: 'I2VA 正文是否先从 `<Picture 1>` 建立图中的风格、主体、构图与场景锚点，再写后续动作，而不是第一句就写新动作？
+
+    '
+  fail_hint: 在 `[Shot 1]` 开头补首帧锚定句（风格＋主体＋构图＋场景），后续再写动作与发展。
+- id: sb_fl2va_single_shot_tail
+  scope: FL2VA
+  name: 首尾帧单镜头插值到尾帧
+  source: skills/h3-prompt-guide/SKILL.md:234「Picture 1 是开头，Picture 2 是结尾。重点写主体位移、姿态变化、道具操作、构图演变、光线过渡。通常单镜头，以便模型连续插值；尾帧必须由最后一个
+    `[Shot N]` 在片尾抵达。」
+  ask: 'FL2VA 是否通常写成单镜头，并让最后一个 `[Shot N]` 在片尾抵达 `<Picture 2>` 的尾帧状态？
+
+    '
+  fail_hint: 把多镜头插值改成单镜头连续路径，并在末镜结尾落到 `<Picture 2>` 的构图与姿态。
+- id: sb_l2va_picture1_tail
+  scope: L2VA
+  name: 尾帧图归末镜不归首镜
+  source: skills/h3-prompt-guide/SKILL.md:240「`<Picture 1>` 是片尾帧，属于最后的 `[Shot N]`，不属于 Shot 1。先推断合理前态，再写角色、物件、镜头、场景逐步贴近参考图。」
+  ask: 'L2VA 是否把 `<Picture 1>` 当作片尾帧、归入最后的 `[Shot N]`，而不是当作 `[Shot 1]` 的首帧？
+
+    '
+  fail_hint: 把 `<Picture 1>` 的引用从 `[Shot 1]` 移到最后的 `[Shot N]`，并在开头补写合理前态。
+- id: sb_gen_mode
+  scope: 分镜
+  name: 生成方式只写两个精确值
+  source: skills/short-drama-video-prompts/SKILL.md:78「该字段只写这两个精确值，不追加模型名、方言或 full-reference 等说明；模型说明留在正文结构中。」
+  ask: '“生成方式”字段是否只写“图生视频”或“文生视频”两个精确值之一，没有追加模型名、方言或其他说明？
+
+    '
+  fail_hint: 把“生成方式：图生视频（Seedance 2.0）”改成“生成方式：图生视频”，模型信息移到正文结构。
+- id: sb_ref_slot_format
+  scope: 参考
+  name: 参考槽位格式与用途枚举
+  source: skills/short-drama-video-prompts/SKILL.md:71「新槽位必须逐字使用 `REF-<slot>（顺序：<n>）· <项目相对路径>《<中文名称>》（用途：<用途>；控制：<范围>；不得控制：<范围>）》`；`用途`
+    取 `身份|造型状态|地理|构图|尺度|效果|起始帧|结束帧|风格` 之一」
+  ask: '输入参考图的每个槽位是否逐字符合 `REF-<slot>（顺序：<n>）· <项目相对路径>《<中文名称>》（用途：<用途>；控制：<范围>；不得控制：<范围>）` 格式，且用途取规定的九个值之一？
+
+    '
+  fail_hint: 按模板重写该行，用途改成九值之一（身份、造型状态、地理、构图、尺度、效果、起始帧、结束帧、风格），多图只用“；”连接。
+- id: sb_duration_native
+  scope: 分镜
+  name: 时长落在原生区间且不改动
+  source: skills/short-drama-video-prompts/SKILL.md:82「核对本镜时长落在目标模型档案的原生区间内」
+  ask: '本镜时长是否落在目标模型档案的原生区间内，并与分镜标注的时长一致、正文没有暗自改动？
+
+    '
+  fail_hint: 把时长改回原生区间内的值并同步分镜，不能只改正文秒数。
+- id: sb_reference_mode
+  scope: 参考
+  name: 首帧首尾帧多槽与用途一致
+  source: skills/short-drama-video-prompts/SKILL.md:79-80「只有一张 `起始帧` 走首帧，`起始帧` 加 `结束帧` 走首尾帧」
+  ask: '首帧、首尾帧还是多槽参考的选择，是否与槽位用途组合一致：单起始帧走首帧，起始帧加结束帧走首尾帧，含人物、地点或道具图时走多槽参考？
+
+    '
+  fail_hint: 按用途组合改正生成路由，不要在同一请求里混用首尾帧与多槽参考。
+- id: sb_continuation
+  scope: 续接
+  name: 连续时空相邻段默认续接
+  source: skills/short-drama-video-prompts/SKILL.md:104「同一连续时空中相邻正式生成段、且目标档案支持续接时，默认选择“从上一段生成结果续接”」
+  ask: '同一连续时空中相邻的正式生成段，是否默认选择“从上一段生成结果续接”，而不是各自独立文生？
+
+    '
+  fail_hint: 把后一段的生成路由改为续接上一段结果，删除独立文生的起点描述。
+- id: sb_chain_inputs
+  scope: 续接
+  name: 续接绑定实际视频与尾帧
+  source: skills/short-drama-video-prompts/SKILL.md:107-108「**实际视频**和从该视频取得的」
+  ask: '续接段是否同时绑定上一段的实际视频和从该视频取得的实际尾帧两项真实输入？
+
+    '
+  fail_hint: 把“参考上一段描述”改成挂载实际视频加实际尾帧两项，缺一项就补真实产物，不用文字描述替代。
+- id: sb_motion_skeleton
+  scope: 结构
+  name: MOTION 八字段顺序
+  source: skills/short-drama-video-prompts/SKILL.md:52「字段名依次使用「分镜、时长、生成方式、」
+  ask: '每个 MOTION 段是否依次使用“分镜、时长、生成方式、输入参考图、静态视觉锚点、起始帧、状态链、终点”八个字段名，没有改名或另造字段？
+
+    '
+  fail_hint: 按八项顺序改名重排，自造字段的内容并入最接近的既有字段。
+- id: cam_follow
+  scope: 运镜
+  name: 运镜照分镜一行
+  source: skills/short-drama-video-prompts/SKILL.md:88「运镜按分镜的「运镜」一行写」
+  ask: '运镜是否按分镜“运镜”一行写，没有自行添加或替换成与分镜不同的运镜？
+
+    '
+  fail_hint: 把正文运镜改回分镜那一行的机位与运动，删掉自加的推拉摇移。
+- id: cam_angle_content_lock
+  scope: 机位
+  name: 机位由正向物理事实锁定
+  source: skills/ksrsdv7/SKILL.md:21「正文里出现只有仰视才看得到的细节（门板开一半/管道横贯头顶），模型就画仰视——即使你写了"俯拍"。锁机位必须用正向物理事实（见下文），不靠形容词。」
+  ask: '正文是否用只有该机位角度才看得到的物理细节来锁定机位（如俯拍见踏步面、仰拍见结构下沿），而不是只写“俯拍/仰拍/高角度”等角度形容词？
+
+    '
+  fail_hint: '把“俯拍/仰拍”等角度形容词改成该角度才可见的物理事实句，如“踏步面层层可见，人物只见头顶肩背”。
+
+    '
+- id: sb_end_state_line
+  scope: 分镜
+  name: 每镜末尾一个末态行
+  source: skills/ksrsdv7/SKILL.md:73「【Xs-Xs】正文直写·镜尾一个末态行（时间码版——禁逐拍起始标签·拍段≠镜头）」
+  ask: '时间码版每个 Shot 末尾是否只有一行末态，且正文内没有逐拍起始标签？
+
+    '
+  fail_hint: '删掉每个拍段的“起始：”标签，只在镜尾保留“末态：……”一行。
+
+    '
+- id: cut_hard_cut
+  scope: 切点
+  name: Shot间硬切与运动接续不切
+  source: skills/ksrsdv7/SKILL.md:75「Shot间HARD CUT，运动接续的Shot之间不切」
+  ask: '每个 Shot 之间是否明确标注 HARD CUT，且运动接续的 Shot 之间没有标注切？
+
+    '
+  fail_hint: '把运动连续镜之间的“HARD CUT”删掉，改为“运动接续不切”。
+
+    '
+- id: cam_angle_consistency
+  scope: 机位
+  name: 正文细节与所定角度自洽
+  source: skills/ksrsdv7/SKILL.md:111「写法：先定角度，再逐条检查正文里的细节是否与该角度自洽——俯拍镜的正文里出现"门板开一半""横贯头顶的管道"这类仰视细节，就是机位被自己写崩了。」
+  ask: '每个镜头正文里的细节是否与该镜所定角度自洽，俯拍镜不出现门板开一半、管道横贯头顶等仰视细节，仰拍镜不出现俯视细节？
+
+    '
+  fail_hint: '把俯拍镜里“门板开一半”改成“门板顶面与门槛踏步清晰可见”。
+
+    '
+- id: cam_topdown_facts
+  scope: 机位
+  name: 俯拍写平面感物理事实
+  source: skills/ksrsdv7/SKILL.md:107「**俯拍** → 平面感（之字形层层下落/踏步面清晰可见/人物只见头顶肩背/岩壁暗部收画面上缘/高处结构只露顶面轮廓）」
+  ask: '俯拍镜是否写出平面感事实（之字形层层下落、踏步面清晰可见、人物只见头顶肩背、高处结构只露顶面）？
+
+    '
+  fail_hint: '把“俯拍”改成“之字形石阶层层下落，人物只见头顶与肩背，岩壁暗部压住画面上缘”。
+
+    '
+- id: sb_shot_spec
+  scope: 分镜
+  name: 每镜写死景别机位运镜
+  source: skills/ksrsdv7/SKILL.md:187「- **每镜写死：景别 + 机位 + 运镜**，不给模型自己拉全景的机会」
+  ask: '每个镜头是否写死景别、机位、运镜三项？
+
+    '
+  fail_hint: '给缺失的镜补“中近景、平视、手持缓推”。
+
+    '
+- id: sb_concurrent_budget
+  scope: 分镜
+  name: 单镜并发语义预算
+  source: skills/ksrsdv7/SKILL.md:219「1. **【并发语义预算·核心】**：单镜并发视觉事件（可数的主语+动作）：文戏≤3、打斗≤5；换算每秒≤2。写完正文自检：数一数单镜里「谁在干什么」的条目数。」
+  ask: '单镜并发视觉事件是否文戏≤3、打斗≤5，且每秒≤2？
+
+    '
+  fail_hint: '把“她倒酒、点烟、递杯、转身、开门”五项砍到“倒酒、递杯、转身”三项。
+
+    '
+- id: sb_action_chain
+  scope: 分镜
+  name: 单镜动作链四环封顶
+  source: skills/ksrsdv7/SKILL.md:220「2. **【动作节拍上限】**：单镜主动作链≤4环（跃→扑→滚→停=4环封顶）。16节拍镜=超载400%，必须拆镜或砍节拍到4环内。」
+  ask: '单镜主动作链是否≤4环（跃、扑、滚、停为4环封顶）？
+
+    '
+  fail_hint: '把七环打斗拆成两镜，每镜保留三到四环。
+
+    '
+- id: sb_causal_chain
+  scope: 分镜
+  name: 单镜因果链三环
+  source: skills/ksrsdv7/SKILL.md:221「3. **【因果链≤3环】**：单镜物理因果链最多3环（A撞B→B倒→C碎）。关键环放镜首或镜尾的明确节拍位，中段是蒸发高危区——模型最容易丢「抢救失败」这类中段，生成时直接从撞跳到翻。」
+  ask: '单镜物理因果链是否≤3环，且关键环放在镜首或镜尾的明确节拍位？
+
+    '
+  fail_hint: '把中段的“抢救失败”提到镜尾，或把因果链砍到“撞、倒、碎”三环。
+
+    '
+- id: cut_jcut
+  scope: 切点
+  name: J-Cut声音跨画面切换
+  source: skills/ksrsdv7/SKILL.md:266「- **J-Cut**：声音可从上一场景延续到画面切换后；切点设在开口瞬间（词音跨点）」
+  ask: '声音是否可从上一场景延续到画面切换后，且切点设在开口瞬间（词音跨点）？
+
+    '
+  fail_hint: '把切点从画面切换后移到人物开口的第一个词音上。
+
+    '
+- id: cut_time_contiguous
+  scope: 切点
+  name: 时间段不重叠不留空
+  source: skills/ksrsdv7/SKILL.md:291「- [ ] 时间段不重叠不留空；上一段结束状态=下一段起始状态」
+  ask: '各时间段是否不重叠不留空，且上一段结束状态等于下一段起始状态？
+
+    '
+  fail_hint: '把 5-8s 与 10-12s 之间的空洞补成 8-10s，并把上段末态“她手在门把上”写成下段首态。
+
+    '
+- id: sb_one_action_one_move
+  scope: 分镜
+  name: 每拍一个主动作每镜一个主运镜
+  source: skills/ksrsdv7/SKILL.md:292「- [ ] 每拍一个主动作，每镜一个主运镜」
+  ask: '每拍是否只有一个主动作，每镜只有一个主运镜？
+
+    '
+  fail_hint: '把“她边跑边回头边喊”拆成“跑”一拍、“回头”一拍，运镜只留手持跟。
+
+    '
+- id: cut_join_point
+  scope: 切点
+  name: 拆条衔接点末态接首态
+  source: skills/ksrsdv7/SKILL.md:315「- 衔接点要设计：上一段末态=下一段首态，或HARD CUT硬切」
+  ask: '拆条衔接点是否设计成上一段末态等于下一段首态，或明确 HARD CUT？
+
+    '
+  fail_hint: '把两条之间的跳变改成上条末态“她停在门口”、下条首态“她的手还在门把上”。
+
+    '
+- id: sb_first_second_wide
+  scope: 分镜
+  name: 第一秒定场宽锁站位
+  source: skills/ksrsdv7/SKILL.md:351「- 场景第一条shot用~1s宽镜锁站位：画面满员但无动作无台词无运镜，让模型先「拍下」谁站哪、光从哪来——去掉这一秒，角色开始换位」
+  ask: '场景第一条 Shot 是否用约 1 秒宽镜锁站位，画面满员但无动作、无台词、无运镜？
+
+    '
+  fail_hint: '在首镜前加 1 秒定场宽镜“全景，满员，静止，无台词，无运镜”。
+
+    '
+- id: cam_axis_same_side
+  scope: 机位
+  name: 一场戏机位同侧不越轴
+  source: skills/ksrsdv7/SKILL.md:360「1. **轴线同侧**：一场戏内所有机位站在轴线同一侧；特写镜也要先锚定机位侧再拍；跨条CLIP时轴线信息逐字交接给下一条。180度越轴=观众方向感崩塌。」
+  ask: '一场戏内所有机位是否站在 180° 轴线同一侧，跨条 CLIP 时轴线信息是否逐字交接？
+
+    '
+  fail_hint: '把越到轴线另一侧的机位改回同侧，并在下条声明“轴线沿吧台长边，机位始终在门侧”。
+
+    '
+- id: cam_physical_feasible
+  scope: 机位
+  name: 机位物理可行
+  source: skills/ksrsdv7/SKILL.md:362「3. **机位物理可行性反推**：每个机位从俯视图反推是否真实可拍——仰拍拍不到地面上的猫（"微仰拍地面猫"=直接判矛盾）；镜头与主体的距离/高度/角度在物理上必须成立。」
+  ask: '每个机位从俯视图反推是否物理可拍（仰拍拍不到地面上的猫），镜头与主体的距离、高度、角度是否成立？
+
+    '
+  fail_hint: '把“微仰拍地面上的猫”改成“平视低机位，与猫眼同高”。
+
+    '
+output_format: '逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；
+
+  **不要引用证据原文**，不通过只写「缺失：≤15 字」；引不出原文写「无证据」并按不通过处理。
+
+  1. 【机位五数写死】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  2. 【机位能否装下写到的动作】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  3. 【写的动作这个景别拍不拍得到】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  4. 【景别越紧动得越少】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  5. 【轴线是否一致】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  6. 【禁纯侧面 90°】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  7. 【三层画面是否真的三层】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  8. 【主体占比与负空间】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  9. 【构图是否服务叙事】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  10. 【视觉钩子三眼序列】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  11. 【切点与叙事断点必须错开】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  12. 【切点要写明落点】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  13. 【一镜一事】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  14. 【开场构图避雷】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  15. 【相邻镜景别禁区】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  16. 【每镜至少改变两项】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  '

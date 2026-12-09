@@ -56,8 +56,7 @@
     python skill_intake.py lint    --list docs/条款清单_h3-prompt-writing.md [--skill-dir skills/h3-prompt-writing]
     python skill_intake.py lint    --ruleset rulesets/v0.1_antidestroy
     python skill_intake.py apply   out/requests/_apply_样例.yaml --ruleset rulesets/v0.1_antidestroy --dry-run
-    python skill_intake.py apply   out/requests/x_02_条款.yaml --tag-plan out/requests/x_t05_结果.md --ruleset rulesets/v0.2_promptwriting
-    python skill_intake.py apply   out/requests/x_02_条款.yaml --tag-plan out/requests/x_t05_结果.md --tag-verify out/requests/x_t06_结果.md --ruleset rulesets/v0.2_promptwriting
+    python skill_intake.py apply   out/requests/x_02_条款.yaml --ruleset v0.2_promptwriting --verdict x_t04_结果.md --tag-plan x_t05_结果.md --t03 x_t03_需求单.md x_t03_结果.md --dry-run
     python skill_intake.py t04plan out/requests/x_02_条款.yaml --out out/requests/x_04_复核_需求单
     python skill_intake.py tagplan out/requests/x_02_条款.yaml --out out/requests/x_t05需求单.md
     python skill_intake.py tagplan out/requests/x_02_条款.yaml --tag-plan out/requests/x_t05_结果.md --verify-out out/requests/x_t06需求单.md
@@ -76,6 +75,7 @@ import glob
 import hashlib
 import importlib.util
 import io
+import json
 import os
 import re
 import shutil
@@ -83,6 +83,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
+import uuid
 import zipfile
 
 import yaml
@@ -812,7 +814,7 @@ def split_row(line):
         s = s[1:]
     if s.endswith("|"):
         s = s[:-1]
-    return [c.strip() for c in s.split("|")]
+    return [c.strip().replace(r"\|", "|") for c in re.split(r"(?<!\\)\|", s)]
 
 
 def is_sep(cells):
@@ -963,7 +965,7 @@ def _score_new(n, refs, top_n):
     return scored
 
 
-def cmd_dups(a):
+def cmd_dups(a, *, capture=False):
     cl_path = a.clause_list
     if not os.path.isfile(cl_path):
         die_not_found("条款清单不存在：%s" % cl_path)
@@ -1076,8 +1078,10 @@ def cmd_dups(a):
     if grouped:
         missing = [n["id"] for n in news if n["id"] not in tag_plan]
         if missing:
-            out("【警告】t05 产物缺 %d 条落位，按 always 处理：%s"
-                % (len(missing), "、".join(missing[:10])))
+            # 不许静默按 always 处理：t05 漏一条，本批就会把该条错分到 always 组，
+            # 后面 apply 再以「落位不符」拒写，白烧 t03+t04。与 t04plan 同口径：直接拒。
+            die_bad_arg("t05 产物缺这些 ID 的落位，不许按 always 猜：%s"
+                        % "、".join(missing[:20]))
         always_news = [n for n in news if not _plan_tag(n["id"])]
         tag_buckets, tag_order = {}, []
         for n in news:
@@ -1143,11 +1147,13 @@ def cmd_dups(a):
     # 对数过大时分批：每份需求单 ≤ BATCH_MAX 对，AI 单次作答才不会截断/漏行。
     BATCH_MAX = 120
     batches = [pairs[i:i + BATCH_MAX] for i in range(0, len(pairs), BATCH_MAX)] or [[]]
+    requests = []
+    round_id = uuid.uuid4().hex if grouped and not capture else None
 
     written = []
     for bi, batch in enumerate(batches, 1):
         suffix = "" if len(batches) == 1 else "_%02d" % bi
-        out_path = os.path.join(OUT_DIR, "%s%s.md" % (stem, suffix))
+        out_path = os.path.join(getattr(a, "out_dir", None) or OUT_DIR, "%s%s.md" % (stem, suffix))
         batch_cross = [p for p in batch if cross_layer(p["n"]["layer"], p["r"]["layer"])]
         fallback_n = sum(1 for p in batch if p["fallback"])
 
@@ -1272,9 +1278,17 @@ def cmd_dups(a):
         }))
         body.append("")
 
-        size = write_text(out_path, "\n".join(body))
+        text = "\n".join(body)
+        if capture:
+            requests.append((text, batch))
+            continue
+        if round_id:
+            text = "<!-- t03-round: %s %d/%d -->\n" % (round_id, bi, len(batches)) + text
+        size = write_text(out_path, text)
         written.append((out_path, size, len(batch)))
 
+    if capture:
+        return requests
     out("新条款：%d 条；现有判据：%d 条（%s）" % (len(news), len(rules), rel(rs_dir)))
     out("覆盖 %d/%d 条新条款（%d/%d 对候选）" % (covered, n_compared, len(pairs), total_possible))
     if grouped:
@@ -1348,16 +1362,20 @@ def _retire_marked(action):
     return ("退役" in s) or ("替换" in s)
 
 
-def cmd_rate(a):
-    path = a.table
+def read_rate_rows(path, *, strict=False):
     if not os.path.isfile(path):
         die_not_found("裁决表不存在：%s" % path)
     lines = read_lines(path)
     tables = parse_tables(lines)
-    t = find_table(tables, ["新条款 id", "旧判据 id", "判定"]) or find_table(
-        tables, ["新条 id", "旧条 id", "判定"])
+    matches = [t for t in tables if (
+        {"新条款 id", "旧判据 id", "判定"} <= set(t["header"]) or
+        {"新条 id", "旧条 id", "判定"} <= set(t["header"]))]
+    t = matches[0] if matches else None
     if not t:
         die_bad_arg("%s 里找不到含「新条款 id/新条 id」「旧判据 id/旧条 id」的表" % rel(path))
+    assert t is not None
+    if strict and (len(matches) != 1 or len(set(t["header"])) != len(t["header"])):
+        raise ValueError("t03 裁决主表或列重复：%s" % rel(path))
     cn = col(t, "新条款 id")
     if cn < 0:
         cn = col(t, "新条 id")
@@ -1376,13 +1394,20 @@ def cmd_rate(a):
 
     rows = []
     for lineno, cells in t["rows"]:
+        if strict and (len(cells) != len(t["header"]) or min(cg, cr, cse) < 0):
+            raise ValueError("t03 裁决表第 %d 行缺列/多列：%s" % (lineno, rel(path)))
         if len(cells) <= max(cn, co):
             continue
         nid = cells[cn].strip()
         oid = cells[co].strip()
         if not nid or not oid:
+            if strict:
+                raise ValueError("t03 裁决表第 %d 行缺 ID：%s" % (lineno, rel(path)))
             continue
-        verdict = norm_verdict(cells[cv] if cv < len(cells) else "")
+        raw_verdict = (cells[cv] if cv < len(cells) else "").strip("`").strip()
+        verdict = norm_verdict(raw_verdict)
+        if strict and raw_verdict not in VERDICT_VALUES:
+            verdict = "未判"
         group = cells[cg].strip() if 0 <= cg < len(cells) else ""
         suspected = cells[cse].strip() if 0 <= cse < len(cells) else ""
         if suspected in ("—", "-", "无", "（空）", "空"):
@@ -1402,6 +1427,24 @@ def cmd_rate(a):
         })
     if not rows:
         die_bad_arg("裁决表里没有数据行：%s" % rel(path))
+    return rows
+
+
+SAME_RATE_LIMIT = 0.15
+
+
+def same_rate(rows, total=None):
+    """同判法以新 ID 去重，排除仅有跨套对的 ID。"""
+    covered = {r["new"] for r in rows if not r["cross"]}
+    repeats = {r["new"] for r in rows if not r["cross"] and r["verdict"] == "同判法"}
+    only_cross = {r["new"] for r in rows if r["cross"]} - covered
+    denominator = len(covered) if total is None else total - len(only_cross)
+    return repeats, denominator, len(repeats) / denominator if denominator > 0 else 0.0
+
+
+def cmd_rate(a):
+    path = a.table
+    rows = read_rate_rows(path)
 
     cross_rows = [r for r in rows if r["cross"]]
     work = [r for r in rows if not r["cross"]]
@@ -1418,16 +1461,9 @@ def cmd_rate(a):
         r for r in work if r["verdict"] == "未判"]
 
     new_ids = {r["new"] for r in work}
-    same_ids = {r["new"] for r in same}
-    if a.total is not None:
-        # 分母只算同组对：--total 给的是整批新增数，扣掉「只出现在跨套对里」的新条款。
-        only_cross = {r["new"] for r in cross_rows} - new_ids
-        total = a.total - len(only_cross)
-    else:
-        total = len(new_ids)
+    same_ids, total, rate = same_rate(rows, a.total)
     if total <= 0:
         die_bad_arg("--total 必须 ≥1（或表内涉及同组新条款数为 0）")
-    rate = len(same_ids) / float(total)
 
     old_hits = {}
     for r in same:
@@ -1480,7 +1516,7 @@ def cmd_rate(a):
         if len(und) > 20:
             out("  …… 另有 %d 对未列" % (len(und) - 20))
 
-    if rate > 0.15:
+    if rate > SAME_RATE_LIMIT:
         out("结论：同判法率超门槛（>15%），判 3 —— 抽取过粗，回 C 档重抽。")
         return 3
     if unmarked or cont_anomalies:
@@ -2527,7 +2563,28 @@ def append_cond_block(original, block):
 VERDICT_ACCEPT = "收"
 
 
-def load_verdict(path):
+def keyed_table(lines, columns, path, strict):
+    tables = parse_tables(lines)
+    if not strict:
+        return find_table(tables, columns)
+    matches = [t for t in tables if set(columns) <= set(t["header"])]
+    if len(matches) != 1:
+        raise ValueError("%s 必须有且只有一张 %s 表" % (rel(path), "/".join(columns)))
+    t = matches[0]
+    if len(set(t["header"])) != len(t["header"]):
+        raise ValueError("%s 表头有重列" % rel(path))
+    seen = set()
+    for ln, cells in t["rows"]:
+        if len(cells) != len(t["header"]):
+            raise ValueError("%s:%d 行列数不符" % (rel(path), ln))
+        ident = cells[col(t, columns[0])].strip("`").strip()
+        if not ident or ident == columns[0] or ident in seen:
+            raise ValueError("%s:%d 缺失或重复 %s：%s" % (rel(path), ln, columns[0], ident))
+        seen.add(ident)
+    return t
+
+
+def load_verdict(path, *, strict=False):
     """解析 t04 复核表（`| # | id | … | 结论 | 理由 |`）→ ({id: {verdict, accept, reason}}, [id 顺序])。
 
     只认「结论」列：值恰为 `收` 才算收，其余（`不收`／空）一律不收。
@@ -2536,7 +2593,7 @@ def load_verdict(path):
     if not os.path.isfile(path):
         die_bad_arg("复核表不存在：%s" % path)
     lines = read_lines(path)
-    t = find_table(parse_tables(lines), ["id", "结论"])
+    t = keyed_table(lines, ["id", "结论"], path, strict)
     if not t:
         die_bad_arg("%s 里找不到含「id」「结论」的表（t04 复核表格式）" % rel(path))
     assert t is not None
@@ -2554,6 +2611,8 @@ def load_verdict(path):
             order.append(ident)
         out_map[ident] = {"verdict": verdict, "accept": verdict == VERDICT_ACCEPT,
                           "reason": reason}
+        if strict:
+            out_map[ident].update(fields=dict(zip(t["header"], cells)), origin="%s:%d" % (rel(path), _ln))
     if not out_map:
         die_bad_arg("%s 的复核表没有数据行" % rel(path))
 
@@ -2571,7 +2630,12 @@ def load_verdict(path):
     return out_map, order
 
 
-def load_tag_plan(path):
+def valid_tag_path(place):
+    parts = place.split("/")
+    return len(parts) == 2 and all(re.fullmatch(r"[^\s/\\.:<>|?*\"\x00-\x1f]+", p) for p in parts)
+
+
+def load_tag_plan(path, *, strict=False):
     """读 t05 产物表（`| # | id | 来源技能 | 落位 | tag_reason | reason |`）→ {id: {tag, tag_reason}}。
 
     落位 = `always` → tag ''（进 L*）；其余按 `轴/值` 取。每条必须有一个落位，
@@ -2580,11 +2644,12 @@ def load_tag_plan(path):
     if not os.path.isfile(path):
         die_bad_arg("t05 产物不存在：%s（apply --tag-plan 需要它）" % path)
     lines = read_lines(path)
-    t = find_table(parse_tables(lines), ["id", "落位"])
+    t = keyed_table(lines, ["id", "落位"], path, strict)
     if not t:
         die_bad_arg("%s 里找不到含「id」「落位」的表（t05 产物格式）" % rel(path))
     assert t is not None
     ci, cp, cr = col(t, "id"), col(t, "落位"), col(t, "tag_reason")
+    cre = col(t, "reason")
     plan, order = {}, []
     for _ln, cells in t["rows"]:
         if len(cells) <= max(ci, cp):
@@ -2593,16 +2658,203 @@ def load_tag_plan(path):
         if not ident or ident == "id":
             continue
         place = cells[cp].strip().strip("`").strip()
+        if strict and not (place == "always" or valid_tag_path(place)):
+            raise ValueError("t05 未明确落位：%s (%s:%d)" % (ident, rel(path), _ln))
         reason = cells[cr].strip() if 0 <= cr < len(cells) else ""
+        full = cells[cre].strip() if 0 <= cre < len(cells) else ""
         if reason in ("—", "-", "— ", "无", "（空）", "空"):
             reason = ""                # 表里的占位符不是 reason
+        if full in ("—", "-", "— ", "无", "（空）", "空"):
+            full = ""
         tag = "" if place.lower() in ("always", "", "—", "-", "（空）", "无") else place
         if ident not in plan:
             order.append(ident)
-        plan[ident] = {"tag": tag, "tag_reason": reason}
+        # `reason` 是 t05 表的整列说明（always 条常写在这里）；tag_reason 只对新建值必填。
+        plan[ident] = {"tag": tag, "tag_reason": reason, "reason": full}
     if not plan:
         die_bad_arg("%s 的 t05 表没有数据行" % rel(path))
     return plan
+
+
+# ── ask 数字源校验（t02 落盘前 / t04plan 入口，零成本机械闸）──────────────
+# 背景（2026-12-08 camera 10 条实测）：收窄时把原文行里没有的数字写进 ask
+# （146–160、第 30 行、15s/30s），apply 的「原文证据缺 ask 数值」要到 t04 之后才拦，
+# 白烧 t03+t04。这里在更早的入口按 source 引用的**真实原文行**逐字核对数字 token。
+# 口径：
+#   · 只核「可落到原文承诺」的数量：裸数字、数字区间、秒数、`第 N 行`。
+#   · 区间必须整段命中（`146–160` 不能靠 `146` 命中）。
+#   · 量纲数字（85-100mm、45°、3m）与字母编号（F2.8、AU25）、【镜头2】不当数量承诺。
+#   · fail_hint 的「把 X 改成 Y」示例常自带示意数字；默认只核它复述了 ask 数量的部分
+#     （strict 模式才逐 token 核 fail_hint，用于新稿落盘）。存量 38 条实测：strict 会误伤
+#     10 条合法条款（seg_max_30s 的「38s/19s」等），故 t04plan 用 restate、t02 落盘用 strict。
+_NUM_DASHES = ("\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015",
+               "\u2212", "\uff0d", "\u301c", "\uff5e")
+_NUM_TOKEN_RE = re.compile(r"第\d+行|\d+(?:\.\d+)?(?:-\d+(?:\.\d+)?)?(?:s|秒)?")
+_NUM_UNIT_RE = re.compile(r"^(?:mm|cm|km|ms|fps|°|度|m(?![a-zA-Z0-9]))")
+_NUM_IDENT_BRACKETS_RE = re.compile(r"【[^】]*】|〔[^〕]*〕")
+
+
+def _num_norm(text):
+    """全角/半角、各种破折号、空白归一——只用于比对，不改原文。"""
+    s = unicodedata.normalize("NFKC", text or "")
+    for d in _NUM_DASHES:
+        s = s.replace(d, "-")
+    return re.sub(r"\s+", "", s)
+
+
+def number_tokens(text):
+    """抽数字 token → [归一后的 token]；量纲/字母编号/【…】里的编号不算。"""
+    raw = _NUM_IDENT_BRACKETS_RE.sub("", _num_norm(text))
+    toks = []
+    for m in _NUM_TOKEN_RE.finditer(raw):
+        pre = raw[m.start() - 1] if m.start() > 0 else ""
+        post = raw[m.end()] if m.end() < len(raw) else ""
+        if re.fullmatch(r"[A-Za-z]", pre):
+            continue                    # F2.8 / AU25 / h264
+        if re.search(r"[A-Za-z]-\s*$", raw[max(0, m.start() - 3):m.start()]):
+            continue                    # C-1 / A-2 / L-3：字母连字号后的数字是代号，不是数值要求
+        if _NUM_UNIT_RE.match(post):
+            continue                    # 85-100mm / 45° / 3m
+        toks.append(m.group(0))
+    return toks
+
+
+def _number_source_spans(item):
+    """该条 source 引到的真实原文行 → [(path, lo, hi, raw)]（与 t04_sources 同口径）。"""
+    cs = check_sources_mod()
+    spans = []
+    for cite in scan_source(str(item.get("source") or ""))[0]:
+        if not cite["file"]:
+            continue
+        lines = cs.file_lines(cite["file"])
+        for lo, hi in cs.parse_spans(cite["lines"]):
+            if 1 <= lo <= hi <= len(lines):
+                spans.append((cite["path"], lo, hi, "\n".join(lines[lo - 1:hi])))
+    return spans
+
+
+def _num_hit(tok, raw):
+    """token 在归一文本里按数字边界命中（`15` 不能命中 `115`，`146-160` 不能拆开命中）。"""
+    return bool(re.search(r"(?<![\d.])" + re.escape(tok) + r"(?![\d.])", raw))
+
+
+def ask_number_violations(items, *, fail_hint_mode="restate"):
+    """逐条核 ask/fail_hint 的数字是否逐字出现在 source 行 → [{id,field,token,source}]。
+
+    fail_hint_mode：
+      restate —— 只核 fail_hint 里复述 ask 数量的 token（存量复检口径）；
+      strict  —— fail_hint 全部 token 都核（新稿落盘口径）。
+    """
+    hits = []
+    for ident, it in items.items():
+        if not isinstance(it, dict):
+            continue
+        spans = _number_source_spans(it)
+        raw = _num_norm(" ".join(s[3] for s in spans))
+        where = "、".join("%s:%d-%d" % (p, lo, hi) if hi != lo else "%s:%d" % (p, lo)
+                         for p, lo, hi, _raw in spans) or "（source 无法定位原文行）"
+        ask_tokens = set(number_tokens(it.get("ask")))
+        for field in ("ask", "fail_hint"):
+            for tok in number_tokens(it.get(field)):
+                if _num_hit(tok, raw):
+                    continue
+                core = re.match(r"[\d.\-]+", tok)
+                if core and _num_hit(core.group(0), raw):
+                    continue            # 3.5-8s 的数值部分命中（单位不参与比对）
+                if field == "fail_hint":
+                    if fail_hint_mode != "strict" and tok not in ask_tokens:
+                        continue        # 改法示例里的示意数字不是出处承诺
+                hits.append({"id": ident, "field": field, "token": tok, "source": where})
+    return hits
+
+
+def print_number_violations(hits, title):
+    print("【%s】%d 处数字在所引 source 行里找不到：" % (title, len(hits)))
+    for h in hits:
+        print("  %s · %s · 缺「%s」 · source %s"
+              % (h["id"], h["field"], h["token"], h["source"]))
+
+
+def yaml_items_from_text(text):
+    """AI 答案里若是条款 yaml 片段 → 条目列表；否则 []（复用 load_fragment 的剥围栏/截断口径）。"""
+    try:
+        body, _notes = unwrap_fragment(text or "")
+    except Exception:
+        return []
+    chunks = body if isinstance(body, list) else [body]
+    docs = []
+    for chunk in chunks:
+        try:
+            docs.append(yaml.safe_load(chunk))
+            continue
+        except Exception:
+            m = re.search(r"^#{2,4}[ \t]+\S.*$", chunk, re.M)
+            if not m or m.start() == 0:
+                return []
+            try:
+                docs.append(yaml.safe_load(chunk[:m.start()]))
+            except Exception:
+                return []
+    items = []
+    for doc in docs:
+        if isinstance(doc, dict) and isinstance(doc.get("items"), list):
+            items.extend(doc["items"])
+        elif isinstance(doc, list):
+            items.extend(doc)
+    return [it for it in items if isinstance(it, dict) and it.get("id")
+            and (it.get("ask") or it.get("fail_hint"))]
+
+
+# ── t04 需求单内联 t05 落位 ────────────────────────────────────────────────
+# 背景（2026-12-08 camera 10 条实测）：t04 看不到 t05 落位，按内容判「标签」而 t05 给
+# always，apply 以「落位不符」拒写。t04 必须看见 t05 的落位与理由；支持不了就显式写
+# 「与 t05 落位不符：…」，不得默默改成另一个落位。t05 门槛与 apply 校验一律不动。
+def t05_inline_text(plan, ident):
+    """→ `always（理由：…）` 或 `轴/值（理由：…）`。"""
+    d = plan[ident]
+    place = d.get("tag") or "always"
+    why = " ".join((d.get("tag_reason") or d.get("reason") or "").split())
+    if len(why) > 80:
+        why = why[:80] + "…"
+    return "%s（理由：%s）" % (place, why or "t05 原表未写")
+
+
+def resolve_t05_for_t04(clause_path, explicit=None):
+    """t04plan 取 t05 落位产物：--tag-plan 优先，否则按命名在同目录找（逐级放宽）。"""
+    if explicit:
+        return explicit if os.path.isfile(explicit) else None
+    d = os.path.dirname(os.path.abspath(clause_path))
+    base = os.path.basename(clause_path)
+    prefix = base.split("_02")[0] if "_02" in base else ""
+    groups = []
+    if prefix:
+        groups.append(["%s_05_*.md" % prefix, "%s_t05*.md" % prefix])
+    groups += [["*05*标签*.md"], ["*.md"]]
+
+    def rank(p):
+        b = os.path.basename(p)
+        if "需求单" in b:
+            return 9
+        if "结果" in b:
+            return 0
+        if "落位" in b:
+            return 1
+        return 2
+    for pats in groups:
+        cands, seen = [], set()
+        for pat in pats:
+            for p in sorted(glob.glob(os.path.join(d, pat))):
+                if p not in seen:
+                    seen.add(p)
+                    cands.append(p)
+        usable = [p for p in cands if _looks_like_t05(p)]
+        if not usable:
+            continue
+        usable.sort(key=lambda p: (rank(p), p))
+        if len(usable) > 1 and rank(usable[0]) == rank(usable[1]):
+            return None                 # 同档多份说明分不清，交给 --tag-plan 点名
+        return usable[0]
+    return None
 
 
 # 新建标签的 tag_reason 门槛：必填、≥8 字、不得只写「都不合适」这类空话。
@@ -2627,7 +2879,7 @@ def check_tag_reason(reason):
     return True, ""
 
 
-def load_tag_verify(path):
+def load_tag_verify(path, *, strict=False):
     """解析 t06 复核表（`| # | 轴/值 | 判定 | 理由 |`）→ ({轴/值: {verdict, reject, reason}}, [顺序])。
 
     只认 `驳回` 为驳回；`通过` 及空值不拦。缺 `轴/值`/`判定` 列或无数据行 → 参数错 exit 2。
@@ -2635,7 +2887,7 @@ def load_tag_verify(path):
     if not os.path.isfile(path):
         die_bad_arg("t06 复核产物不存在：%s（apply --tag-verify 需要它）" % path)
     lines = read_lines(path)
-    t = find_table(parse_tables(lines), ["轴/值", "判定"])
+    t = keyed_table(lines, ["轴/值", "判定"], path, strict)
     if not t:
         die_bad_arg("%s 里找不到含「轴/值」「判定」的表（t06 产物格式）" % rel(path))
     assert t is not None
@@ -2888,10 +3140,45 @@ T04_CHAR_MAX = 35000
 T04_KEYS = ("id", "scope", "name", "layer", "source", "ask", "fail_hint")
 
 
+def text_sha(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def clause_index(items):
+    result = {}
+    for it in items:
+        ident = it.get("id") if isinstance(it, dict) else None
+        if not isinstance(ident, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+", ident) or ident in result:
+            raise ValueError("条款缺 ID、格式错或重复：%r" % ident)
+        result[ident] = it
+    return result
+
+
+def t04_sources(item):
+    """只给可定位的真实原文，按出处区间保留原行；不把抽取模型的 source 自述当凭证。"""
+    cs = check_sources_mod()
+    found = []
+    for cite in scan_source(str(item.get("source") or ""))[0]:
+        if not cite["file"]:
+            continue
+        lines = cs.file_lines(cite["file"])
+        for lo, hi in cs.parse_spans(cite["lines"]):
+            if 1 <= lo <= hi <= len(lines):
+                found.append((cite["path"], lo, hi, "\n".join(lines[lo - 1:hi])))
+    return found
+
+
+def t04_fingerprints(items, existing_text):
+    sources = {i: t04_sources(it) for i, it in items.items()}
+    # 整篇与比对底变动即失效，补判则仍复用同一份原 t02 清单与库。
+    scope_sha = text_sha(json.dumps([items, sources, existing_text], ensure_ascii=False, sort_keys=True))
+    return {i: text_sha(scope_sha + ":" + i) for i in items}, sources
+
+
 def _t04_item_text(it):
     """一条条款 → 需求单里的 yaml 文本（`- ` 开头，多行字段用 `|` 块）。"""
     parts = []
-    for k in T04_KEYS:
+    for k in (*T04_KEYS, "_review_key"):
         v = it.get(k)
         if v is None or v == "":
             continue
@@ -2900,6 +3187,8 @@ def _t04_item_text(it):
             parts.append("%s: |\n    %s" % (k, v.replace("\n", "\n    ")))
         else:
             parts.append("%s: %s" % (k, v))
+    if it.get("_t05"):
+        parts.append("# t05 落位：%s" % it["_t05"])
     return "- " + "\n  ".join(parts)
 
 
@@ -2956,16 +3245,57 @@ def cmd_t04plan(a):
     if not getattr(a, "out", None):
         die_bad_arg("t04plan 需要 --out <前缀>（输出 <前缀>_01.md、_02.md…）")
     existing_text, n_existing = _existing_rules_text(rs_dir)
+    try:
+        items = clause_index(clauses)
+        fingerprints, sources = t04_fingerprints(items, existing_text)
+        selected = a.only or list(items)
+        if len(set(selected)) != len(selected) or set(selected) - items.keys():
+            raise ValueError("t04plan --only 含重复或意外 ID")
+    except ValueError as exc:
+        die_bad_arg(str(exc))
+        return 2
+    t05_path = resolve_t05_for_t04(a.clause_yaml, getattr(a, "tag_plan", None))
+    if not t05_path:
+        if getattr(a, "tag_plan", None):
+            die_bad_arg("t05 产物不存在或不是 id/落位 表：%s" % a.tag_plan)
+        else:
+            die_bad_arg("t04plan 找不到 t05 落位产物（t05 未跑或文件名不在同目录）；"
+                        "用 --tag-plan <t05产物.md> 指定。缺落位不许静默按 always 判。")
+        return 2
+    try:
+        t05_plan = load_tag_plan(t05_path, strict=True)
+    except ValueError as exc:
+        die_bad_arg(str(exc))
+        return 2
+    missing = [i for i in selected if i not in t05_plan]
+    if missing:
+        die_bad_arg("t05 产物缺这些 ID 的落位：%s（%s）"
+                    % ("、".join(missing), rel(os.path.abspath(t05_path))))
+        return 2
+    hits = ask_number_violations({i: items[i] for i in selected}, fail_hint_mode="restate")
+    if hits:
+        print_number_violations(hits, "t02 数字源校验未过")
+        print("  未生成 t04 需求单；把 ask/fail_hint 里的数字改成 source 行原文里有的，"
+              "或改引真正含该数字的行。")
+        return 2
+    clauses = [{**items[i], "_review_key": fingerprints[i],
+                "_t05": t05_inline_text(t05_plan, i)} for i in selected]
     batches = _t04_batches(clauses)
 
     prefix = a.out[:-3] if a.out.lower().endswith(".md") else a.out
     written = []
+    offset = 0
     for i, (block, n, chars) in enumerate(batches, 1):
+        ids = selected[offset:offset + n]
+        offset += n
+        source_lines = ["- `%s` · %s:%d-%d\n%s" % (ident, path, lo, hi, raw)
+                        for ident in ids for path, lo, hi, raw in sources[ident]]
         text = render("t04_条款复核.md", {
             "条数": str(n),
             "条款yaml": "```yaml\n%s\n```" % block,
             "现有条数": str(n_existing),
             "现有判据": existing_text,
+            "出处原文": "\n\n".join(source_lines) or "（无可定位原文，本份不得判收）",
         })
         text = text.replace("<逐行列出 id>", "（本轮无 replace 名单）")
         # 每份开头标注本批口径，模型一眼知道自己在第几批、判多少条
@@ -2977,6 +3307,7 @@ def cmd_t04plan(a):
     out("规则集：%s" % rel(rs_dir))
     out("条款：%d 条（%s）" % (len(clauses), rel(os.path.abspath(a.clause_yaml))))
     out("现有判据：%d 条（含条件，比对底每份共用，不计入本批字符上限）" % n_existing)
+    out("t05 落位：%s（已内联到每条候选；缺行即拒，不按 always 猜）" % rel(os.path.abspath(t05_path)))
     out("共 %d 条 → 分 %d 份（每份 %s）"
         % (len(clauses), len(batches),
            "、".join("%d 条/%d 字符" % (n, c) for _p, n, c, _s in written)))
@@ -3127,14 +3458,344 @@ def refresh_meta_counts(rs_dir, quiet=False):
     return True
 
 
+T03_ROUND = re.compile(r"<!-- t03-round: ([0-9a-f]{32}) (\d+)/(\d+) -->\n")
+
+
+CAMERA_ARCHIVE_SET = "rulesets/v0.2_promptwriting"
+# 本轮核对时锁定的原件磁盘摘要，不冒称当时的服务端签章，不回填旧答指纹。
+CAMERA_ARCHIVE_SHA = "ca3416cd344fa92aacbd5579232eaadf8e66977c3d7cd35440ddcbe8437946cc"
+
+
+def checked_camera_archive(a, rs_dir):
+    """只认定点归档及其旧库原件；之后仍走完整 checked_t03 和普通补判闸。"""
+    root = os.path.join(ROOT, "out", "requests")
+    same = lambda x, y: os.path.normcase(os.path.realpath(x)) == os.path.normcase(os.path.realpath(y))
+    path = lambda name: os.path.join(root, "camera_language_" + name)
+
+    def digest(f):
+        with open(f, "rb") as stream:
+            return hashlib.sha256(stream.read()).hexdigest()
+
+    if not same(rs_dir, os.path.join(ROOT, CAMERA_ARCHIVE_SET)):
+        raise ValueError("镜头语言定点归档只适用于原 v0.2 目录")
+    clauses, baseline = path("02_条款.yaml"), path("基线.json")
+    t05_req, t05_res = path("05_标签_需求单.md"), path("05_标签_结果.md")
+    t03 = [(path("03_裁决_%02d.md" % i), path("03_裁决结果_%02d.md" % i)) for i in (1, 2)]
+    t04 = [(path("04_复核_需求单_%02d.md" % i), path("04_复核_结果_%02d.md" % i)) for i in (1, 2)]
+    supplied = [a.fragment, a.tag_plan, *a.verdict, *(p for pair in a.t03 for p in pair)]
+    expected = [clauses, t05_res, *(p[1] for p in t04), *(p for pair in t03 for p in pair)]
+    if len(supplied) != len(expected) or not all(same(x, y) for x, y in zip(supplied, expected)):
+        raise ValueError("镜头语言定点归档必须按序提供原 t02/t03/t04/t05；不接受替代文件")
+
+    bindings = [
+        (req, res, path("prompt_03_裁决_%02d_20261208_002551.txt" % i))
+        for i, (req, res) in enumerate(t03, 1)
+    ] + [
+        (req, res, path("prompt_04_复核_需求单_%02d_20261208_002140.txt" % i))
+        for i, (req, res) in enumerate(t04, 1)
+    ] + [(t05_req, t05_res, path("prompt_05_标签_需求单_20261208_002424.txt"))]
+    archive = sorted([clauses, baseline, *(p for triple in bindings for p in triple)], key=os.path.basename)
+    manifest = "".join("%s\t%s\n" % (os.path.basename(f), digest(f)) for f in archive)
+    if text_sha(manifest) != CAMERA_ARCHIVE_SHA:
+        raise ValueError("镜头语言归档摘要不符（原件有变，拒绝复用）")
+    for req, result, sent in bindings:
+        # read_text 只归一化 Windows 行尾；不 strip、不重建、不跳过正文字符。
+        if read_text(req) != read_text(sent):
+            raise ValueError("镜头语言需求单与实际送模留底不符：%s" % rel(req))
+        if not read_text(result).startswith("<!-- 来源需求单：%s -->\n" % rel(req)):
+            raise ValueError("镜头语言旧答未绑定归档需求单：%s" % rel(result))
+
+    hashes = json.loads(read_text(baseline))["files"]
+    prefix = CAMERA_ARCHIVE_SET + "/"
+    expected_set = {f for f in hashes if f.startswith(prefix)}
+    actual_set = {rel(f) for f in glob.glob(os.path.join(rs_dir, "**", "*.yaml"), recursive=True)}
+    if expected_set != actual_set:
+        raise ValueError("镜头语言旧库快照文件集不再匹配")
+    source = "skills/ksrsdv7/references/camera_language.md"
+    for f in (source, *sorted(expected_set)):
+        if digest(os.path.join(ROOT, f)) != hashes[f]:
+            raise ValueError("镜头语言旧库/原文快照不再匹配：%s" % f)
+
+    frag, _ = load_fragment(clauses)
+    existing, count = _existing_rules_text(rs_dir)
+    batches = _t04_batches(frag)
+    if len(batches) != len(t04) or count != 284:
+        raise ValueError("镜头语言 t04 原条款分批或比对底条数不符")
+    for (req, _), (block, _, _) in zip(t04, batches):
+        text = read_text(req)
+        if text.count("```yaml\n%s\n```" % block) != 1 or text.count(existing) != 1:
+            raise ValueError("镜头语言 t04 原条款或 284 条比对底不符：%s" % rel(req))
+    body, _ = strip_ai_footer(read_text(clauses).strip())
+    if read_text(t05_req).count("```yaml\n%s\n```" % body) != 1:
+        raise ValueError("镜头语言 t05 的原条款正文不符")
+    print("镜头语言定点归档：%d 个原件摘要、5 份实际送审、%d 个库文件与原文、t04/t05 条款正文均吻合。"
+          % (len(archive), len(expected_set)))
+
+
+def checked_t03(a, rs_dir, items, plan):
+    """用正式 dups 的同一代码重建整篇送审单，不从给定裁决数量推测批次完整度。"""
+    if set(plan) != set(items):
+        raise ValueError("t05 必须覆盖原 t02 全篇：缺 %s；多 %s" % (
+            sorted(items.keys() - plan.keys()), sorted(plan.keys() - items.keys())))
+    axes = set(cond_axis_dirs(rs_dir))
+    if any(v["tag"] and v["tag"].split("/")[0] not in axes for v in plan.values()):
+        raise ValueError("t05 落位含不存在的轴")
+    with contextlib.redirect_stdout(io.StringIO()):
+        expected = cmd_dups(argparse.Namespace(clause_list=a.fragment, ruleset=rs_dir,
+                            tag_plan=a.tag_plan), capture=True)
+    if len(a.t03) != len(expected):
+        raise ValueError("整篇 t03 需求单/裁决分片应有 %d 份，实际 %d 份" % (len(expected), len(a.t03)))
+    rows, groups, seen, rounds, used_requests, used_results = [], [], set(), set(), set(), set()
+    for i, ((request, result), (body, batch)) in enumerate(zip(a.t03, expected), 1):
+        reqkey = os.path.normcase(os.path.realpath(request))
+        reskey = os.path.normcase(os.path.realpath(result))
+        if reqkey in used_requests or (result != "-" and reskey in used_results):
+            raise ValueError("整篇 t03 重复分片文件：第 %d 份" % i)
+        used_requests.add(reqkey)
+        used_results.add(reskey)
+        text = read_text(request)
+        stamp = T03_ROUND.match(text)
+        if stamp and (int(stamp[2]), int(stamp[3])) != (i, len(expected)):
+            raise ValueError("t03 分片序号/总数不符：%s" % rel(request))
+        rounds.add(stamp[1] if stamp else None)
+        # read_text 已做 universal newline；只在对账时给重建正文同一口径。
+        if text[stamp.end() if stamp else 0:] != body.replace("\r\n", "\n").replace("\r", "\n"):
+            raise ValueError("t03 第 %d 份需求单与当前原条款/同组候选正文不符：%s" % (i, rel(request)))
+        pairs = {(p["n"]["id"], p["r"]["id"], p["group"]) for p in batch}
+        if len(pairs) != len(batch) or seen & pairs:
+            raise ValueError("t03 送审对重复：第 %d 份" % i)
+        seen.update(pairs)
+        if not batch:
+            if result != "-":
+                raise ValueError("t03 合法 0 候选：该份裁决路径须给 '-'，不送 AI")
+            groups.append(([], request, result))
+            continue
+        if result == "-":
+            raise ValueError("整篇 t03 第 %d 份缺裁决（送审 %d 对）" % (i, len(pairs)))
+        headers = read_text(result).split("\n\n", 1)[0].splitlines()
+        if stamp:
+            hashes = [h for h in headers if h.startswith("<!-- 送审 SHA256：")]
+            if hashes != ["<!-- 送审 SHA256：%s -->" % text_sha(text)]:
+                raise ValueError("t03 裁决未绑定本份送审内容（换批或正文变动）：%s" % rel(result))
+        elif "<!-- 来源需求单：%s -->" % rel(os.path.abspath(request)) not in headers:
+            raise ValueError("旧 t03 裁决未点名本份需求单：%s" % rel(result))
+        got = read_rate_rows(result, strict=True)
+        keys = {(r["new"], r["old"], r["group"]) for r in got}
+        if keys != pairs or len(keys) != len(got):
+            raise ValueError("t03 第 %d 份送审/裁决对不符：缺 %d、多 %d、重复 %d 对" % (
+                i, len(pairs - keys), len(keys - pairs), len(got) - len(keys)))
+        for row in got:
+            if (row["cross"] or row["verdict"] == "未判" or not evidence_text(row["reason"]) or
+                    (row["verdict"] == "包含" and not re.search("旧⊃新|新⊃旧", row["reason"]))):
+                raise ValueError("t03 未判或裁决缺依据/包含方向：%s:%d %s ↔ %s" % (
+                    rel(result), row["line"], row["new"], row["old"]))
+            row["origin"] = "%s:%d" % (rel(result), row["line"])
+        groups.append((got, request, result))
+        rows.extend(got)
+    if len(rounds) != 1:
+        raise ValueError("t03 分片不属于同一轮")
+    print("整篇 t03 对账：%d/%d 份，%d/%d 对，合法 0 候选 ID：%s" % (
+        len(groups), len(expected), len(rows), len(seen),
+        "、".join(sorted(items.keys() - {r["new"] for r in rows})) or "无"))
+    for i, (got, request, result) in enumerate(groups, 1):
+        hits, total, rate = same_rate(got)
+        print("  分片 %d：%d 对，同判法 %d/%d%s（仅提示）｜%s → %s" % (
+            i, len(got), len(hits), total, "，分片超线" if rate > SAME_RATE_LIMIT else "",
+            rel(request), rel(result) if result != "-" else "无需裁决"))
+    repeats, total, rate = same_rate(rows)
+    print("整篇 t03 同判法率：%d/%d = %.2f%%%s（门槛 ≤15%%）" % (
+        len(repeats), total, rate * 100, "，无同组对" if not total else ""))
+    return rows, rate, None in rounds
+
+
+T04_EVIDENCE = ("复核指纹", "原文片段", "ask 要求", "依据说明", "适用范围", "建议标签", "范围依据",
+                "最近旧 id", "判法差异", "区分样本", "旧结论", "新结论")
+
+
+def evidence_text(value):
+    return bool(value and value not in ("—", "-", "无", "空", "待补", "未判", "不适用", "未定"))
+
+
+# 字母连字号数字是代号（C-1 / A-2 / L-3），不是 ask 的数量承诺；
+# 字母紧跟数字（M1 / A3 / C4 / A7 / A2 / L122 / F2.8 / h264）同属编号，也不是数量承诺。
+# review_evidence 原先只剔「字母-连字号-数字」，对 M1/A3 这类无连字号编号仍当数量，
+# 与入口数字闸 number_tokens 不同口径（实测 render27 的 A3/A7/A2/C4/M1、color01 的 L122
+# 共六条合法条款被误判「缺 ask 数值」）。此处把无连字号编号一并剔除，但仍保留
+# 景别焦段（50mm / 85-100mm）这类真数值要求——它们不带 ASCII 字母前缀，照旧参与核对。
+_IDENT_CODE_RE = re.compile(
+    r"[A-Za-z]+(?:[-\u2010\u2011\u2012\u2013\u2014\u2015\u2212\uff0d][0-9]+|[0-9]+)(?:[.\uff0e][0-9]+)?")
+
+
+def ask_number_tokens(text):
+    s = _IDENT_CODE_RE.sub(" ", str(text or "")).replace("\uff0e", ".")
+    return set(re.findall(r"[0-9]+(?:\.[0-9]+)?", s))
+
+
+
+def review_evidence(row, item, fingerprint, sources, old_ids, place):
+    fields = row["fields"]
+    field = lambda key: fields.get(key, "").strip().strip("`").strip()
+    if not set(T04_EVIDENCE) <= fields.keys():
+        return "旧式 t04 收，缺结构化证据"
+    if field("复核指纹") != fingerprint:
+        return "t04 指纹不符（原条款、原文或比对底已变）"
+    if (not row["accept"] or not evidence_text(row["reason"]) or
+            any(field(k) != "✓" for k in ("可判性", "防废性", "改法可执行")) or
+            field("同判法") != "✓ —" or field("包含方向") != "—"):
+        return "t04 未收、未判、矛盾或仍有同判/包含"
+    quotes, ask = field("原文片段").split("〔另引〕"), field("ask 要求")
+    normalize = lambda s: " ".join(s.split())
+    if (any(not evidence_text(q.strip()) or not any(normalize(q) in normalize(raw) for _, _, _, raw in sources)
+            for q in quotes) or
+            not evidence_text(ask) or normalize(ask) not in normalize(str(item.get("ask") or "")) or
+            not evidence_text(field("依据说明"))):
+        return "缺可定位原文片段、ask 原句或具体依据说明"
+    # 只比较可机械定位的阿拉伯数字；是否语义等价、是否借用语境、中文数字仍由复核判断。
+    # 域代号（C-1/C-2）按入口数字闸同口径剔除，不算数量承诺。
+    numbers = ask_number_tokens
+    unsupported = numbers(str(item.get("ask") or "")) - numbers(" ".join(quotes))
+    if unsupported:
+        return "原文证据缺 ask 数值：%s" % "/".join(sorted(unsupported))
+    scope, suggested = field("适用范围"), field("建议标签")
+    if (not evidence_text(field("范围依据")) or
+            not ((scope == "通用" and suggested == "—" and place == "") or
+                 (scope == "标签" and valid_tag_path(suggested) and suggested == place))):
+        return "t04 范围未定或与 t05 落位 %s 不符" % (place or "always")
+    old = field("最近旧 id")
+    if not evidence_text(field("判法差异")):
+        return "未说明实际判法差异"
+    if not old_ids and old == "—":
+        return None
+    if old not in old_ids:
+        return "最近旧 id 未指向当前活判据"
+    if (not evidence_text(field("区分样本")) or set((field("旧结论"), field("新结论"))) != {"通过", "不通过"}):
+        return "缺能产生不同结论的稿面样本/双向判定"
+    return None
+
+
+def admission_filter(a, rs_dir, frag, plan, verify, rows, *, diagnostic_only=False):
+    items = clause_index(frag)
+    existing, _ = _existing_rules_text(rs_dir)
+    fingerprints, sources = t04_fingerprints(items, existing)
+    old_ids = set(re.findall(r"^- id: `([^`]+)`", existing, re.M))
+    by_id = {}
+    for row in rows:
+        by_id.setdefault(row["new"], []).append(row)
+
+    def classify(ident, row):
+        hits = by_id.get(ident, [])
+        for hit in hits:
+            if hit["verdict"] == "同判法":
+                return "明确排除", "t03 同判法：%s（%s）" % (hit["old"], hit["origin"])
+        if (row and row["verdict"] == "不收" and evidence_text(row["reason"]) and
+                ("复核指纹" not in row["fields"] or
+                 row["fields"]["复核指纹"].strip("`").strip() == fingerprints[ident])):
+            return "明确排除", "t04 不收：%s（%s）" % (row["reason"], row["origin"])
+        for hit in hits:
+            if hit["verdict"] == "包含":
+                return "待补", "t03 包含须另行处置，不能自动新增：%s（%s）" % (hit["old"], hit["origin"])
+            if hit["suspected"]:
+                return "待补", "t03 疑似专属，不能按原落位新增：%s（%s）" % (hit["suspected"], hit["origin"])
+        if not row:
+            return "待补", "t04 未判：初始复核缺该 ID"
+        tag = plan[ident]["tag"]
+        why = review_evidence(row, items[ident], fingerprints[ident], sources[ident], old_ids, tag)
+        if not why and tag and not os.path.isfile(os.path.join(rs_dir, "_cond", tag + ".yaml")):
+            v = verify.get(tag, {})
+            if v.get("verdict") != "通过":
+                why = "t06 未通过新标签 %s，不转 always%s" % (tag, "：" + v["reason"] if v.get("reason") else "")
+        return ("待补", "%s（%s）" % (why, row["origin"])) if why else ("可新增", "证据字段与落位对账通过（%s）" % row["origin"])
+
+    merged = {}
+    for path in a.verdict:
+        shard, _ = load_verdict(path, strict=True)
+        if merged.keys() & shard.keys() or shard.keys() - items.keys():
+            raise ValueError("t04 初始分片有重复/意外 ID：%s" % sorted(
+                (merged.keys() & shard.keys()) | (shard.keys() - items.keys())))
+        merged.update(shard)
+    if items.keys() - merged.keys():
+        raise ValueError("t04 初始分片漏项（未定也须显式保留行）：%s" % sorted(items.keys() - merged.keys()))
+    if sum(v["accept"] for v in merged.values()) == len(merged) > 20:
+        print("【疑似盖章】初始 t04 全收；仍逐条核证据，不按收票放行。")
+    for declared, path in a.supplement or []:
+        ids = declared.split(",")
+        shard, _ = load_verdict(path, strict=True)
+        if len(set(ids)) != len(ids) or set(ids) != set(shard) or set(ids) - items.keys():
+            raise ValueError("t04 补判须与声明 ID 精确一致（不可漏、重、多）：%s" % rel(path))
+        for ident in ids:
+            state, _ = classify(ident, merged.get(ident))
+            row = shard[ident]
+            if (state != "待补" or any(r["verdict"] == "包含" or r["suspected"] for r in by_id.get(ident, []))):
+                raise ValueError("t04 补判不能覆盖已定 ID 或需重做 t03/t05 的 ID：%s" % ident)
+            if row["fields"].get("复核指纹", "").strip("`") != fingerprints[ident]:
+                raise ValueError("t04 补判指纹不符：%s（%s）" % (ident, row["origin"]))
+        merged.update(shard)
+        print("本轮仅更新待补 ID：%s（其他逐条沿用）" % "、".join(ids))
+    verdicts = {ident: classify(ident, merged.get(ident)) for ident in items}
+    if diagnostic_only:
+        verdicts = {ident: ("待补", "旧 t03 缺可写的同轮/送审绑定；%s" % why) if state == "可新增" else (state, why)
+                    for ident, (state, why) in verdicts.items()}
+    for state in ("可新增", "明确排除", "待补"):
+        hits = [(ident, why) for ident, (status, why) in verdicts.items() if status == state]
+        print("%s：%d 条" % (state, len(hits)))
+        for ident, why in hits:
+            print("  [%s] %s · %s" % (state, ident, why))
+    return [it for ident, it in items.items() if verdicts[ident][0] == "可新增"]
+
+
 def cmd_apply(a):
-    if not getattr(a, "verdict", None):
+    rs_dir = resolve_ruleset_dir(a.ruleset)
+    archival = getattr(a, "camera_archive_replay", False)
+    # 只给冻结 v0.1 的真实目录保留旧入口；短名、绝对路径、别名、v0.2 副本均不能退回旧逻辑。
+    legacy_dir = os.path.join(ROOT, "rulesets", "v0.1_antidestroy")
+    legacy = os.path.normcase(os.path.realpath(rs_dir)) == os.path.normcase(os.path.abspath(legacy_dir))
+    if legacy:
+        try:
+            legacy = str(yaml.safe_load(read_text(os.path.join(rs_dir, "META.yaml")))["version"]) == "0.1.0"
+        except (KeyError, TypeError, OSError, yaml.YAMLError):
+            legacy = False
+    strict = not legacy or bool(a.t03 or a.supplement or archival)
+    reviews = a.verdict or []
+    tag_plan, tag_verify = None, {}
+    if not strict and not reviews:
         print("【未复核】本次未提供 --verdict，未经 AI 复核直接入库，不推荐。")
 
+    if archival and not (a.t03 and a.tag_plan and reviews):
+        print("【准入拒写】镜头语言定点归档必须提供原 t02/t03/t04/t05。")
+        return 7
+    if archival:
+        try:
+            checked_camera_archive(a, rs_dir)
+        except (ValueError, OSError, SystemExit) as exc:
+            print("【准入拒写】%s" % exc)
+            return 7
     frag, _note = load_fragment(a.fragment)
 
-    if getattr(a, "verdict", None):
-        vmap, _vorder = load_verdict(a.verdict)
+    if strict:
+        if not (a.t03 and a.tag_plan and reviews):
+            print("【准入拒写】必须给原 t02 全篇、--verdict、--tag-plan 和整篇 t03（--t03 需求单 裁决表，逐份给齐）。")
+            return 7
+        try:
+            items = clause_index(frag)
+            tag_plan = load_tag_plan(a.tag_plan, strict=True)
+            rows, rate, old_t03 = checked_t03(a, rs_dir, items, tag_plan)
+            if rate > SAME_RATE_LIMIT:
+                print("【整批拒写】整篇 t03 同判法率超过 15%，回 C 档重抽（exit 3）。")
+                return 3
+            if a.tag_verify:
+                tag_verify, _ = load_tag_verify(a.tag_verify, strict=True)
+            diagnostic = old_t03 and not archival
+            frag = admission_filter(a, rs_dir, frag, tag_plan, tag_verify, rows, diagnostic_only=diagnostic)
+            if diagnostic:
+                print("【旧 t03 仅供离线复算】没有同轮/送审指纹，不授权任何写入。")
+                return 9
+        except (ValueError, OSError, SystemExit) as exc:
+            print("【准入拒写】%s" % exc)
+            return 7
+    elif reviews:
+        if len(reviews) != 1:
+            die_bad_arg("旧集只支持一份 --verdict；多分片请用整篇 t03 准入路径")
+        vmap, _vorder = load_verdict(reviews[0])
         total_reviewed = len(vmap)
         n_accept = sum(1 for v in vmap.values() if v["accept"])
         # 防盖章：全通过且量够大，只提示、不阻断
@@ -3152,7 +3813,7 @@ def cmd_apply(a):
                 dropped.append((ident or "?", reason))
         print("== 复核（--verdict）==")
         print("复核表：%s（%d 条，收 %d ／ 不收 %d）"
-              % (rel(a.verdict), total_reviewed, n_accept, total_reviewed - n_accept))
+              % (rel(reviews[0]), total_reviewed, n_accept, total_reviewed - n_accept))
         if dropped:
             print("不收（不写入）：%d 条" % len(dropped))
             for ident, reason in dropped:
@@ -3162,7 +3823,6 @@ def cmd_apply(a):
             print("【全部不收】复核表里没有一条 `收`，不写入任何文件（exit 9）。")
             return 9
 
-    rs_dir = resolve_ruleset_dir(a.ruleset)
     layer_files = layer_files_dict(rs_dir)
     live_ids, retired_ids = collect_ids(rs_dir)
     cond_axes = cond_axis_dirs(rs_dir)          # 轴＝_cond/ 下现存的目录；脚本不建轴
@@ -3187,14 +3847,13 @@ def cmd_apply(a):
     # ── 标签落位（读 t05 产物，不读条目自带 tag）：always → L*；`轴/值` → _cond。
     #    轴必须是 _cond/ 下现存六个目录之一（脚本不得建轴）；新建值必须写明「这是哪一套」，
     #    单条也可成标签、不设数量上限；--tag-verify 可按 t06 把被驳回的新建值转 always。
-    tag_plan = None
-    if getattr(a, "tag_plan", None):
-        tag_plan = load_tag_plan(a.tag_plan)
-    else:
-        print("【未给 --tag-plan】本次全部按 always 落 L*（不读条目自带 tag）。")
-    tag_verify = {}
-    if getattr(a, "tag_verify", None):
-        tag_verify, _taorder = load_tag_verify(a.tag_verify)
+    if not strict:
+        if a.tag_plan:
+            tag_plan = load_tag_plan(a.tag_plan)
+        else:
+            print("【未给 --tag-plan】本次全部按 always 落 L*（不读条目自带 tag）。")
+        if a.tag_verify:
+            tag_verify, _taorder = load_tag_verify(a.tag_verify)
     tag_info, new_tags, tag_probs, tag_transfers = {}, {}, [], []
     for n, it in enumerate(frag, 1):
         if not isinstance(it, dict):
@@ -3403,13 +4062,14 @@ def cmd_apply(a):
 
     # 实写：备份 → 插入 → build_packs → selfcheck；任一失败回滚（新建文件在回滚时删除）
     ts = time.strftime("%Y%m%d_%H%M%S")
-    os.makedirs(OUT_DIR, exist_ok=True)
+    backup_dir = os.path.join(ROOT, "out", "requests", "batch3_camera") if archival else OUT_DIR
+    os.makedirs(backup_dir, exist_ok=True)
     backups, created = [], []
     all_plans = [(p, t) for (_lk, p, _b, t, _l, _w, _n) in plans]
     all_plans += [(p, t) for (_a, _v, p, _b, t, _isnew, _n) in cond_plans]
     for i, (path, text) in enumerate(all_plans, 1):
         if os.path.isfile(path):
-            bak = os.path.join(OUT_DIR, "_apply_bak_%s_%02d_%s.yaml"
+            bak = os.path.join(backup_dir, "_apply_bak_%s_%02d_%s.yaml"
                                % (ts, i, os.path.splitext(os.path.basename(path))[0]))
             shutil.copyfile(path, bak)
             backups.append((path, bak))
@@ -3973,9 +4633,20 @@ def ai_out_path(a):
     return os.path.splitext(os.path.abspath(a.request))[0] + "_结果.md"
 
 
-def ai_prompt_file(tag):
-    """judge 文件通道的留底路径（过程件，写到允许的 out/requests/ 里）。"""
-    return os.path.join(OUT_DIR, "prompt_%s.txt" % tag)
+def ai_prompt_dir(a):
+    """留底目录（送模原文 prompt_<tag>.txt 落哪）：跟本次批的 `--out` 走。
+
+    `--out` 通常指到批次目录里的结果文件，留底就该和同批的需求单/结果/回执待在一起；
+    没给 `--out` 时保持旧行为，仍落 OUT_DIR（out/requests/ 根），归档路径不变。
+    """
+    if a.out:
+        return os.path.dirname(os.path.abspath(a.out))
+    return OUT_DIR
+
+
+def ai_prompt_file(tag, directory=None):
+    """judge 文件通道的留底路径（过程件）。directory 缺省＝OUT_DIR。"""
+    return os.path.join(directory or OUT_DIR, "prompt_%s.txt" % tag)
 
 
 # ai 通道固定追加的开关：--safe-mode 禁插件（否则 judgment-nudge 在 pre_llm_call
@@ -4096,7 +4767,10 @@ def cmd_ai(a):
         print("  改法：用 survey / extract 生成的成品需求单（prompts/intake/t01–t03）再来跑。")
         return 2
 
+    is_t04 = bool(re.search(r"^  _review_key: [0-9a-f]{64}$", text, re.M))
     ex_ids = _parse_exclude_ids(getattr(a, "exclude", None))
+    if ex_ids and is_t04:
+        die_bad_arg("带指纹的 t04 准入复核不接受 --exclude；退役覆盖分析不能跳过当前活判据")
     if ex_ids:
         text, ex_removed, ex_missing, ex_old_n, ex_new_n = ai_apply_excludes(text, ex_ids)
         ex_path = os.path.splitext(os.path.abspath(req))[0] + "_exclude.md"
@@ -4140,9 +4814,11 @@ def cmd_ai(a):
         print("模型档位：--reasoning %s（缺省 %s；可选 %s）"
               % (reasoning, AI_DEFAULT_REASONING, "/".join(AI_REASONINGS)))
         print("输出：%s" % rel(out_path))
-        print("留底：%s（喂给模型的原文，过程件）" % rel(ai_prompt_file(tag)))
+        print("留底：%s（喂给模型的原文，过程件；%s）"
+              % (rel(ai_prompt_file(tag, ai_prompt_dir(a))),
+                 "跟随 --out 的批次目录" if a.out else "未给 --out，仍落 out/requests 根"))
         print("将执行（本次不执行）：")
-        print("  " + ai_cmd_shape(ai_prompt_file(tag), reasoning))
+        print("  " + ai_cmd_shape(ai_prompt_file(tag, ai_prompt_dir(a)), reasoning))
         print("  注：末尾 --safe-mode = 禁插件，防 judgment-nudge 把需求单正文当用户判断注入上下文。")
         print("[干跑] 未调用 AI、未写任何文件；确认后去掉 --dry-run 实跑。")
         return 0
@@ -4162,7 +4838,10 @@ def cmd_ai(a):
         return 11
 
     judge.MAX_FILE_CHARS = max_chars      # 运行期覆盖：只影响本次进程
-    judge.OUT_DIR = OUT_DIR               # 过程件落 out/requests/（允许写的目录），别撒到 out/ 根
+    # 过程件落哪：--out 给了就跟着那批的目录（需求单/结果/回执同处），否则仍落 out/requests/
+    prompt_dir = ai_prompt_dir(a)
+    judge.OUT_DIR = prompt_dir            # judge 用它拼 prompt_<tag>.txt；目录不存在会自建
+    print("留底：%s" % rel(ai_prompt_file(tag, prompt_dir)))
 
     answer, usage, elapsed, err = judge._call_judge_file(text, tag, reasoning,
                                                          extra_flags=AI_EXTRA_FLAGS)
@@ -4193,20 +4872,39 @@ def cmd_ai(a):
               % rel(ai_write_err(out_path, "形态闸：" + shape_bad, elapsed, usage, answer)))
         return 11
 
+    # t02 落盘闸：答案是条款 yaml 片段时，先核 ask/fail_hint 的数字是否都在 source 行里。
+    # 命中即拒写（不落盘）——不把缺出处的数字带进后续 t03/t04。
+    clause_items = yaml_items_from_text(answer)
+    if clause_items:
+        hits = ask_number_violations({it["id"]: it for it in clause_items}, fail_hint_mode="strict")
+        if hits:
+            print("\n【t02 落盘闸·拒写】答案里的数字在所引 source 行找不到：")
+            for h in hits:
+                print("  %s · %s · 缺「%s」 · source %s"
+                      % (h["id"], h["field"], h["token"], h["source"]))
+            print("耗时 %.1f s；tokens：in %d / out %d / total %d" % (elapsed, pin, pout, tot))
+            print("答案文件未写（%s）；修好 ask/fail_hint 的数字后重跑。" % rel(out_path))
+            return 2
+
     header = [
         "<!-- 来源需求单：%s -->" % rel(os.path.abspath(req)),
         "<!-- 时间：%s -->" % time.strftime("%Y-%m-%d %H:%M:%S"),
         "<!-- tokens：in %d / out %d / total %d（reasoning %s） -->" % (pin, pout, tot, reasoning),
     ]
-    body = "\n".join(header) + "\n\n" + answer.strip() + "\n\n" + AI_NEXT_STEP + "\n"
+    is_t03 = bool(T03_ROUND.match(text))
+    if is_t03:
+        header.append("<!-- 送审 SHA256：%s -->" % text_sha(text))
+    next_step = ("【下一步】保留本份结果，和同轮其他分片一起交 apply --dry-run 对账。"
+                 if is_t03 or is_t04 else AI_NEXT_STEP)
+    body = "\n".join(header) + "\n\n" + answer.strip() + "\n\n" + next_step + "\n"
     n_out = write_text(out_path, body)
 
     print("\n== 完成 ==")
     print("耗时：%.1f s" % elapsed)
     print("tokens：in %d / out %d / total %d" % (pin, pout, tot))
     print("输出：%s（%d B）" % (rel(out_path), n_out))
-    print("留底：%s（喂给模型的原文）" % rel(ai_prompt_file(tag)))
-    print(AI_NEXT_STEP)
+    print("留底：%s（喂给模型的原文）" % rel(ai_prompt_file(tag, prompt_dir)))
+    print(next_step)
     return 0
 
 
@@ -4838,6 +5536,7 @@ def main():
                         "`_cond/<轴>/<值>.yaml`、新标签跳过；缺省保持全库比对（向后兼容）")
     p.add_argument("--all-pairs", dest="all_pairs", action="store_true",
                    help="强制全库比对（忽略 --tag-plan，保持旧行为）")
+    p.add_argument("--out-dir", help="可选，另存本轮需求单，避免覆盖同名历史产物")
     p.set_defaults(fn=cmd_dups)
 
     p = sub.add_parser("rate", help="解析裁决表：同判法率与异常（四档）；0 合格 / 3 超门槛 / 4 异常未处置 / 5 未判完")
@@ -4889,14 +5588,18 @@ def main():
                     "  · 现有判据清单（主库＋条件，id/name/ask）每份共用，不计入本批字符上限。\n"
                     "  · 条款为空 → exit 2。",
         epilog="例：python skill_intake.py t04plan out/requests/x_02_条款.yaml "
-               "--out out/requests/x_04_复核_需求单\n"
-               "     → x_04_复核_需求单_01.md、x_04_复核_需求单_02.md…",
+               "--out out/requests/x_04_复核_需求单 --tag-plan out/requests/x_05_标签_结果.md\n"
+               "     → x_04_复核_需求单_01.md、x_04_复核_需求单_02.md…（每条内联 t05 落位）",
         formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("clause_yaml", help="条款 yaml（t02 产物）")
     p.add_argument("--out", default=None, metavar="前缀",
                    help="输出前缀（出 <前缀>_01.md、_02.md…；以 .md 结尾时自动去掉后缀）")
     p.add_argument("--ruleset", default=None, metavar="名或路径",
                    help="取现有判据（同判法比对底）的规则集（缺省=默认集）")
+    p.add_argument("--only", nargs="+", metavar="ID", help="仅出指定待补 ID；仍传原 t02 全篇以沿用指纹")
+    p.add_argument("--tag-plan", dest="tag_plan", default=None, metavar="t05产物md",
+                   help="t05 落位产物（缺省按同目录命名自动找唯一一份）；每条候选会把 "
+                        "`t05 落位：always／轴/值` 与理由内联进需求单；缺行 exit 2")
     p.set_defaults(fn=cmd_t04plan)
 
     p = sub.add_parser(
@@ -4932,16 +5635,21 @@ def main():
                    help="只打印将插入的 yaml 文本与位置，不落盘")
     p.add_argument("--suffix", default="_h3",
                    help="id 与现有条目/片内重复时自动加的后缀（缺省 _h3）")
-    p.add_argument("--verdict", default=None, metavar="复核md",
-                   help="t04 复核表：只写入结论为「收」的条款；不收的逐条列出、不写入"
-                        "（全不收 exit 9）。不给则照旧入库并打【未复核】警告")
+    p.add_argument("--verdict", action="append", metavar="复核md",
+                   help="t04 初始复核表，可重复传分片。v0.2 不凭「收」放行；无条可写 exit 9")
+    p.add_argument("--t03", action="append", nargs=2, metavar=("需求单", "裁决表"),
+                   help="v0.2 必须按序提供整篇每份 dups --tag-plan 的需求单和对应裁决；仅合法零对用 -")
+    p.add_argument("--camera-archive-replay", action="store_true",
+                   help="只核验 camera_language 定点归档和冻结比对底；仍须整篇 t03 与带指纹的逐 ID t04 补判")
+    p.add_argument("--supplement", action="append", nargs=2, metavar=("ID1,ID2", "补判md"),
+                   help="只追加指定待补 ID 的 t04 结果，可重复传；其余保留初始/前轮结论")
     p.set_defaults(fn=cmd_apply)
     p.add_argument("--tag-plan", dest="tag_plan", default=None, metavar="t05产物md",
                    help="t05 标签判定产物：按 id 读落位（always／轴/值）落 L*/ 或 _cond/；"
-                        "不读条目自带 tag 字段。缺省＝全部 always 落 L*")
+                        "v0.2 必给原 t02 全篇落位；仅冻结 v0.1 缺省＝always")
     p.add_argument("--tag-verify", dest="tag_verify", default=None, metavar="t06产物md",
-                   help="t06 新建标签复核产物：判定为「驳回」的新建值不建文件，该条落 always；"
-                        "报告逐条列「驳回→转 always · 理由」。缺省不启用")
+                   help="t06 新建标签复核产物：v0.2 新标签未明确通过则留库外，不转 always；"
+                        "冻结 v0.1 保持旧驳回回退行为")
 
     p = sub.add_parser(
         "ai",

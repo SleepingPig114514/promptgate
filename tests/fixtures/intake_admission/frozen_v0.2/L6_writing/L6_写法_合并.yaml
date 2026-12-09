@@ -1,0 +1,399 @@
+unit: 写法（合并）
+layer: L6 写法
+layer_desc: 各条带 scope（写法/画风/速度五件套）。画风按本片三渲二判；速度五件套先判本段有没有高速动作，没有判不适用。
+applies_if: always
+items:
+- id: cam_motion
+  scope: 写法
+  name: 运镜写没写清
+  source: skills/h3-prompt-guide/SKILL.md:160「§3.5 摄影机运动：类型 + 幅度 + 速度」
+  ask: '本镜的运镜是怎么写的？判断：
+
+    ① 有没有写清运镜方式（推／拉／摇／移／跟／升降／环绕）与方向？
+
+    ② 有没有写清起点与终点（从哪开始、到哪停）？
+
+    ③ 幅度与速度有没有交代（多少度、多快）？
+
+    ④ 是不是只写了一串否定（no pan / no dolly / static）却没写正面运镜？
+
+    只写否定清单、或只写「镜头移动」不写方式的，判不通过。
+
+    固定机位也是有效选择——但必须明写 static / locked off。
+
+    '
+  fail_hint: 只写否定清单或「镜头移动」，缺方式与起终点
+  verify: null
+  spec: 机位构图
+- id: tail_motion
+  scope: 写法
+  name: 结尾仍在进行
+  source: skills/h3-prompt-guide/SKILL.md:147「§3.3 结尾避雷」
+  ask: '看正文最后两三句：这一段结束时，画面里还有没有动作在进行？
+
+    判断标准：最后一句是「人在动／东西在动／镜头在动」，还是「静止＋气氛描写收尾」？
+
+    摆拍式收尾（人不动了、只剩光线与氛围），判不通过——生成模型会给一个定格画面。
+
+    '
+  fail_hint: 摆拍式收尾，模型会给定格
+  verify: null
+  spec: 写法
+- id: tail_density
+  scope: 写法
+  name: 段尾动作密度
+  source: skills/h3-prompt-guide/SKILL.md:153「§3.4 动作密度与分段时长」 ——「段尾低于三成动作句判不通过」这一阈值为【工具·推论】，原文只给了动作密度的概念与分段关系，未给百分比阈值
+  ask: '取正文最后三成的句子，逐句判断：这句在写「动作」还是在写「状态/描写」？
+
+    - 动作＝主体做了某件会改变画面的事（leans back / lowers the head / sets the fork down）
+
+    - 状态＝形容、光线、氛围、心理（light is warm / the room feels quiet）
+
+    算出动作句占比（给出百分比）。占比低于三成说明整段在收尾处静下来了，判不通过。
+
+    注意：文戏的动作常是「放低视线」「松肩」这类小幅动作，也要算动作。
+
+    '
+  fail_hint: 段尾几乎全是描写——模型会给一个静止画面
+  verify: null
+  spec: 写法
+- id: wri_texture_by_light
+  scope: 写法
+  name: 质感来自光比不来自形容词
+  source: skills/h3-prompt-writing/references/cinematic-shot-doctrine.md:25「四、质感来自光比，不来自形容词」 :27「一个强光源胜过打满光；暗部留纹理与色阶，不压成死黑」 :30「「不完美」才是质感：毛孔、布料褶皱、墙面剥落、金属氧化」
+  ask: '检查质感是怎么写的：
+
+    ① 有没有靠形容词堆质感（cinematic / filmic / high quality / detailed / 8K / masterpiece）→ 判不通过
+
+    ② 有没有写出光源数量与方向（一个强光源胜过打满光）？没写光源 → 判不通过
+
+    ③ 暗部有没有写「留纹理与色阶、不压成死黑」？全部压黑 → 判不通过
+
+    ④ 有没有至少一个「不完美」的细节（毛孔/褶皱/剥落/氧化）？
+
+    '
+  fail_hint: 靠形容词要质感——模型只会给塑料感
+  verify: null
+  spec: 光
+- id: style_base
+  scope: 画风
+  applies_if: always
+  name: 画风兜底
+  source: skills/ksrsdv7/SKILL.md:55「① 一句话风格锁定：时代·场景·处境」／:56「② 色调：主色调——具体光色物理（光区/反光/交界线）」／:58「④ 电影质感锁定」／:59「⑤ 物理照明锁定：Practical Light only——光源清单（主光/底光/线光·无额外补光）」／:210「每个可见角色写明主光源方向+照射部位+色温混合+反射光+阴影来源」
+  ask: '检查画风是否写清四项（任何画风都要有）：
+
+    ① 画风定位：点名一类——写实 / 半写实 CG / 三渲二（cel-shaded 或 toon）/ 2D 动画 / 实拍。只说「cinematic」「CG」不算点名。
+
+    ② 主光方向与色温：光从哪来（方位＋高低）、大约多少 K，或写明光源被压成什么状态。
+
+    ③ 主要材质或表面质感：皮肤、布料、金属、冰、水、石、木等至少点到本镜出现的主要几种。
+
+    ④ 统一光向：同一场里的主体与背景共享同一个主光方向，不是各打各的灯。
+
+    缺哪项指出哪项；四项齐就通过。
+
+    '
+  fail_hint: 画风没写清——模型会按自己的默认画风走
+  verify: null
+  spec: 光
+- id: wri_no_interior_explain
+  scope: 写法
+  name: 旁白动作不解释内心
+  source: skills/scene-tone-calibration/SKILL.md:43「只写看得见听得到；他为什么笑，留白。」
+  ask: '旁白或动作描写里是否出现「他认出那台机器」「他明白了」这类解释人物内心的句子？
+
+    '
+  fail_hint: 把解释内心的句子删掉，只保留看得见、听得到的动作与画面，动机留白。
+- id: wri_no_explained_tic
+  scope: 写法
+  name: 无意识动作不被台词解释
+  source: skills/scene-tone-calibration/SKILL.md:45「这个动作有没有台词在解释它？有就删台词。」
+  ask: '用于表现「压久了忘了」的那个无意识动作，是否有台词在旁边解释它？
+
+    '
+  fail_hint: 删掉解释该动作的台词，只留「端着碗抬头看一眼天上，再低头继续吃」这类动作本身。
+- id: style_single_comedy_grammar
+  scope: 写法
+  name: 喜剧语法只选一种为主
+  source: skills/scene-tone-calibration/SKILL.md:57「同一部片只选一种为主；正经 2D 美术里混进 Q 版形变」
+  ask: '这部片是否只采用一种喜剧语法（①人在世界里演 或 ②画面本身变形），没有在正经 2D 美术里混入 Q 版形变？
+
+    '
+  fail_hint: 选定一种语法为主并删掉另一种——正经 2D 里去掉 Q 版形变、符号、弹窗、影子戏。
+- id: style_block_qversion_clause
+  scope: 写法
+  name: 提示词封死Q版形变与弹窗
+  source: skills/scene-tone-calibration/SKILL.md:58「要第①种就得在提示词里先封死」
+  ask: '若采用「人在世界里演」的喜剧语法，提示词里是否明确封死了「Q 版形变」「脑内弹窗」，并把喜剧限定在人物表演、站位与物件？
+
+    '
+  fail_hint: 加一句「不要 Q 版形变、不要脑内弹窗，喜剧靠人物表演、站位与物件」。
+- id: comp_no_parenthetical_notes
+  scope: 正则
+  name: 正文无括号备注与解释性文字
+  source: skills/h3-prompt-guide/SKILL.md:43「提示词内部**严禁任何括号备注、旁注、解释性文字**（例如"图2中的"、"参考上一段"、"此处需要爆发"）。只允许出现纯粹的标签、固定字段名与特征描述。」
+  ask: '提示词正文里是否不含任何括号备注、旁注或解释性文字（如“图2中的”“参考上一段”“此处需要爆发”），只保留标签、字段名与特征描述？
+
+    '
+  fail_hint: 删掉括号内的说明文字，把其中必要的视觉信息改写成正文里的特征描述。
+- id: comp_no_pronouns
+  scope: 正则
+  name: 全文禁代词
+  source: skills/h3-prompt-guide/SKILL.md:184「- 提示词中**严禁任何代词**：he / she / it / they / them / his / her
+    / their / 他 / 她 / 它 / 他们 / 她们 / 两人 / 双方 / 对方 / 彼此 / 主角 / 角色。」
+  ask: '提示词全文是否没有出现 he / she / it / they / them / his / her / their / 他 / 她 / 它 / 他们 / 她们 / 两人 / 双方 /
+    对方 / 彼此 / 主角 / 角色 等代词，动作的发出者与承受者都写成 `<Subject N>` 或明确视觉特征？
+
+    '
+  fail_hint: 把每个代词替换成对应的 `<Subject N>` 或“the scarred warrior in black scale armor”这类明确视觉特征。
+- id: wri_subject_defined_at_first_appearance
+  scope: 主体定义
+  name: 基座模式主体首次出现即定义
+  source: skills/h3-prompt-guide/SKILL.md:187「- 基座模式（T2VA / I2VA / FL2VA / L2VA）没有定义段，`<Subject N>` 在
+    `[Shot 1]` 首次出现处就地定义，例如：」
+  ask: '基座模式（T2VA / I2VA / FL2VA / L2VA）中，每个 `<Subject N>` 是否在 `[Shot 1]` 首次出现处就地给出可识别定义（身份、服装、外观特征），而不是只写编号？
+
+    '
+  fail_hint: 在 `<Subject 1>` 首次出现处补上身份与外观定义，如 `<Subject 1>, a scarred warrior in black scale armor ...`。
+- id: wri_six_section_order
+  scope: 六段式
+  name: 全参考六段顺序固定
+  source: skills/h3-prompt-guide/SKILL.md:135「顺序固定：`subject_definitions` → `summary` → `retention_analysis`
+    → `detailed_description` → `overall_soundscape` → `non_diegetic_music`。」
+  ask: '全参考模式是否按 `subject_definitions` → `summary` → `retention_analysis` → `detailed_description` → `overall_soundscape`
+    → `non_diegetic_music` 的固定顺序输出六段？
+
+    '
+  fail_hint: 把段落调回 `subject_definitions` → `summary` → `retention_analysis` → `detailed_description` →
+    `overall_soundscape` → `non_diegetic_music`。
+- id: wri_three_fields_order
+  scope: 字段
+  name: 三核心字段名与顺序固定
+  source: skills/h3-prompt-guide/SKILL.md:119「字段名、顺序、空行位置固定不可改：」
+  ask: '基座模式是否按 `integrated_multimodal_description`、`overall_soundscape`、`non_diegetic_music` 的固定字段名与顺序输出，且字段之间保留空行？
+
+    '
+  fail_hint: 把字段调回 `integrated_multimodal_description` → `overall_soundscape` → `non_diegetic_music`，并在字段间补空行。
+- id: wri_instruction_line_first
+  scope: 指令行
+  name: 指令行必须在第一行
+  source: skills/h3-prompt-guide/SKILL.md:95「指令行必须是提示词第一行，后接一个空行，再接核心字段。」
+  ask: '关键帧模式（I2VA / FL2VA / L2VA）的指令行是否是提示词第一行，后接一个空行再接核心字段，且 T2VA 没有指令行？
+
+    '
+  fail_hint: 把指令行移到第一行并在其后补空行；T2VA 删掉指令行。
+- id: wri_ref2va_word_count
+  scope: 篇幅
+  name: 全参考描述达到规定词数
+  source: skills/h3-prompt-guide/SKILL.md:299「- 篇幅参考：生成任务 350–500 英文词；对白密集时优先完整覆盖台词时间线；剪辑任务按源片复杂度伸缩；单镜头不因镜头少而变短。」
+  ask: '全参考模式的 `detailed_description` 在生成任务下是否达到 350–500 英文词，且没有因为单镜头而缩短？
+
+    '
+  fail_hint: 把不足 350 词的描述补到 350–500 词，补主体动作、镜头运动与画面细节，不重复标签定义。
+- id: style_shot1_style_and_composition
+  scope: 风格
+  name: 首镜开头交代风格与初始构图
+  source: skills/h3-prompt-guide/SKILL.md:152「- `[Shot 1]` 开头先交代整体风格与初始构图，风格取自参考图；纯文本模式从用户文本中提取（`Live-action`、`Cinematic`、`2D-animated`、`3D
+    CG`、`claymation`、`watercolor`、`vintage film` 等）。」
+  ask: '`[Shot 1]` 开头是否先交代整体风格与初始构图，风格取自参考图或用户文本（如 `Live-action`、`Cinematic`、`2D-animated`）？
+
+    '
+  fail_hint: 在 `[Shot 1]` 开头补风格词与初始构图句，如 `Live-action, cinematic, a low-angle medium shot opens ...`。
+- id: wri_no_subtitle
+  scope: 写法
+  name: 正文直白声明不生成非画内字幕
+  source: skills/short-drama-video-prompts/SKILL.md:92「正文用本镜已解析的视频提示词语言直接写明任何时刻都不生成非画内字幕、caption 和对白文字叠加」
+  ask: '正文是否用本镜提示词语言直接声明“全镜任何时刻都不生成非画内字幕、caption 和对白文字叠加”？
+
+    '
+  fail_hint: 把“文字层为空”改成直白的“全镜任何时刻不生成字幕、caption 和对白文字叠加”。
+- id: wri_clean_copy
+  scope: 写法
+  name: 正文不含占位符流程与路径
+  source: skills/short-drama-video-prompts/SKILL.md:134「正文可直接复制，不含占位符、流程说明、文件路径或 QA 结论。」
+  ask: '可复制正文是否不含占位符、流程说明、文件路径或 QA 结论？
+
+    '
+  fail_hint: 删掉“<待填>”“见某文件”“已检查通过”等字样，只留可直接进模型的描述。
+- id: wri_quote_verbatim
+  scope: 写法
+  name: 引号中文逐字有据
+  source: skills/short-drama-video-prompts/SKILL.md:129「正文里被引号或 `<d>` 包起来的中文必须逐字来自《剧本.md》，画内标牌文字可来自《视觉设定.md》；」
+  ask: '正文引号或 `<d>` 内的中文（四字以上）是否逐字来自剧本、视觉设定或分镜自己写下的画内文字，而没有改写或新造？
+
+    '
+  fail_hint: 把改写过的引文替换成剧本原文；剧本没有的台词回到剧本补写，不在提示词里造。
+- id: wri_dialect
+  scope: 写法
+  name: 采用命中方言不套相近模型
+  source: skills/short-drama-video-prompts/SKILL.md:50「套用相近模型的语法」
+  ask: '正文结构是否采用命中目标模型的方言，包括素材 role 与正文语法，而没有套用相近模型的语法？
+
+    '
+  fail_hint: 按命中的方言文档重写素材 role 与正文结构，删掉相近模型的字段名和语法。
+- id: wri_visible_audible_only
+  scope: 写法
+  name: 正文只写可见或可听内容
+  source: skills/ksrsdv7/SKILL.md:23「每个字必须描述画面中可见或可听的内容」
+  ask: '正文每一句是否只描述画面中可见或可听的内容，而不含剧情原因、心理动机、抽象情感？
+
+    '
+  fail_hint: '把“因为他害怕”改成“喉结滚动，视线避开，手指收紧”。
+
+    '
+- id: wri_negative_block
+  scope: 写法
+  name: NEGATIVE段三项与看镜头禁令
+  source: skills/ksrsdv7/SKILL.md:84「英文短语+中文括注·3-8项（场景特定；必含 characters looking at the camera）」
+  ask: '[NEGATIVE] 段是否为 3-8 项英文短语加中文括注，且必含 characters looking at the camera？
+
+    '
+  fail_hint: '把九项以上负面词砍到六项，并补上“characters looking at the camera（人物看镜头）”。
+
+    '
+- id: wri_defense_words
+  scope: 写法
+  name: 正文防御词清零
+  source: skills/ksrsdv7/SKILL.md:93「**防御词禁入正文**——never / no / not / exactly / 禁止 / 避免，一个不进。」
+  ask: '正文（STYLE LOCK 之后到 BGM 之前）是否零 never、no、not、exactly、禁止、避免？
+
+    '
+  fail_hint: '把正文里的“never only two people”删掉，改成正向“画面里恰好两个人”，禁令移入 [NEGATIVE]。
+
+    '
+- id: wri_age_en
+  scope: 写法
+  name: 英文年龄词全禁
+  source: skills/ksrsdv7/SKILL.md:99「英文全禁——boy / girl / child / teen / kid（filter读到未成年人立刻收紧内容尺度）」
+  ask: '正文英文是否零 boy、girl、child、teen、kid？
+
+    '
+  fail_hint: '把“a young girl”改成“a slight figure in a damp school jacket”。
+
+    '
+- id: wri_age_zh
+  scope: 写法
+  name: 中文年龄词用身份动作替代
+  source: skills/ksrsdv7/SKILL.md:99「未成年角色+情绪冲突戏组合时优先用替代写法：服装/身份/动作（「穿湿透风衣的精瘦信使」不是「22岁年轻人」；「穿校服外套的男生」优于「高中生男生」）」
+  ask: '未成年角色加情绪冲突戏时，中文是否用服装、身份或动作替代男孩、女孩、孩子、少年、少女、小孩、年轻等年龄词？
+
+    '
+  fail_hint: '把“22岁的年轻人”改成“穿湿透风衣的精瘦信使”。
+
+    '
+- id: wri_ref_no_angle
+  scope: 写法
+  name: 不描述参考图角度构图
+  source: skills/ksrsdv7/SKILL.md:122「**绝不描述参考图本身是什么角度/构图**——"该图是仰视构图"="教坏模型"」
+  ask: '锚定段是否完全没有描述参考图本身的角度或构图？
+
+    '
+  fail_hint: '删掉“该参考图是仰视构图”，只保留“仅提供空间层次与光照参考”。
+
+    '
+- id: wri_grid_negative
+  scope: 写法
+  name: 四宫格加负向锚定行
+  source: skills/ksrsdv7/SKILL.md:129「角色四宫格做参考时加负向锚定行：「四宫格里的棚拍灰底与柔光一律忽略，不进入画面」——只封参考图的光态与背景，不描述构图机位（见参考权威四律第4条）」
+  ask: '用角色四宫格做参考时，锚定段是否有棚拍灰底与柔光一律忽略、不进入画面的负向锚定行？
+
+    '
+  fail_hint: '补一行“四宫格里的棚拍灰底与柔光一律忽略，不进入画面”。
+
+    '
+- id: wri_no_metaphor
+  scope: 写法
+  name: 反比喻
+  source: skills/ksrsdv7/SKILL.md:151「1. **反比喻** — "像XX/如XX/仿佛XX"全删，直接写视觉事实」
+  ask: '正文是否零像XX、如XX、仿佛XX的比喻句？
+
+    '
+  fail_hint: '把“像刀一样的光”改成“一道窄光切过桌面”。
+
+    '
+- id: wri_no_costume
+  scope: 写法
+  name: 反衣物重复描写
+  source: skills/ksrsdv7/SKILL.md:152「2. **反衣物描写** — 服装已由@Image锚定，除特写外不重复描写（衣物随动作/风的运动可以写）」
+  ask: '除特写外，正文是否不重复描写已由 @Image 锚定的服装？
+
+    '
+  fail_hint: '删掉“他穿着黑色皮风衣”，只保留“衣摆被风掀起”。
+
+    '
+- id: wri_no_eye_color
+  scope: 写法
+  name: 反眼色
+  source: skills/ksrsdv7/SKILL.md:153「3. **反眼色** — 禁写瞳孔/虹膜颜色，统一写"视线看向XX"」
+  ask: '正文是否零瞳孔或虹膜颜色描写，统一写成视线看向XX？
+
+    '
+  fail_hint: '把“蓝色的瞳孔”改成“视线看向门口”。
+
+    '
+- id: wri_warning_reasoning_only
+  scope: 写法
+  name: 警告性文字只进导演推理
+  source: skills/ksrsdv7/SKILL.md:194「- **⚠️失败模式预警只写在导演推理段**（不复制给模型），正文不出现任何警告性文字」
+  ask: '正文是否零警告性文字（⚠️、注意、失败模式、防止），所有预警只写在导演推理段？
+
+    '
+  fail_hint: '把正文里的“注意不要穿帮”删掉，移到导演推理段的失败模式预警。
+
+    '
+- id: wri_negative_patch_count
+  scope: 写法
+  name: NEGATIVE补丁少于八条
+  source: skills/ksrsdv7/SKILL.md:222「4. **【NEGATIVE补丁计数器】**：为「预防生成跑偏」写的NEGATIVE条目≥8条=正文密度超载报警→回正文减密度。补丁是报警器不是解决方案。」
+  ask: '[NEGATIVE] 里为预防跑偏写的补丁是否少于 8 条？
+
+    '
+  fail_hint: '把八条以上补丁砍到五条，回正文减并发事件。
+
+    '
+- id: wri_image_to_action
+  scope: 写法
+  name: 意象翻译成动作序列
+  source: skills/ksrsdv7/SKILL.md:363「意象必须翻译成动作序列（"肃杀"→按肃杀动作序列写）」
+  ask: '抽象意象是否已翻译成动作序列（肃杀写成肃杀动作序列），正文没有抽象意象词？
+
+    '
+  fail_hint: '把“气氛肃杀”改成“风停，旗绳绷直，所有人手按刀柄，无人说话”。
+
+    '
+output_format: '逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；
+
+  **不要引用证据原文**，不通过只写「缺失：≤15 字」；引不出原文写「无证据」并按不通过处理。
+
+  1. 【运镜写没写清】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  2. 【结尾仍在进行】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  3. 【段尾动作密度】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  4. 【质感来自光比不来自形容词】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  5. 【画风兜底】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  6. 【画风五层】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  7. 【速度五件套】<通过/不通过/不适用> ｜ 缺失：<≤15 字>
+
+  '
+
+retired:
+- id: style_five_layers
+  scope: 画风
+  applies_if: toon_style
+  name: 画风五层
+  source: skills/h3-realtime-toon-cgi/references/rendering.md:16「二分与固有色色块」／:18「轮廓与内线」／:19「材质与细节」 ＋ skills/h3-realtime-toon-cgi/SKILL.md:28「固有色与有色暗部」／:29「形体靠明暗分离,线只作结构线」 ＋ skills/h3-realtime-toon-cgi/SKILL.md:14「逐项推导视觉写法：外形结构和曲线
+    → 固有色及明暗分组 → 描边、细节密度和材质高光 → 场景主光、补光、投影和反射」
+  ask: "检查三渲二专属四项是否写清（只在检出三渲二时判）：\n① 风格定位：real-time 3D toon-shaded game render\n   （不是 3D-to-2D，不是纯 2D，不是赛璐璐动画）\n② 明暗分组：成组的亮面与暗面（light and shadow groups / banded shading），不是渐变过渡\n③ 固有色＋有色暗部：暗部保留物体本色偏冷，不是加黑压暗\n④ 结构线：交叠处有细结构线（structure line at overlaps）\n逐层判「有／无」，缺哪层指出。并检查方向有没有写反\n（写 3D-to-2D 是错的，应该是 real-time 3D 卡通渲染，不是把三维拍扁成二维）。\n"
+  fail_hint: 五层缺项，或方向写反（3D-to-2D）——会让模型给出普通动漫风
+  verify:
+    require_any:
+    - name: 画风定位
+      pattern: (?i)(cel[- ]shad|toon|real[- ]time 3d|三渲二)
+  spec: 写法
+  reason: 被 vis_not_cel_shading、vis_two_tone_grouping、vis_intrinsic_colored_shadow、vis_structure_line_only、style_two_way_ban 替换
+  replaced_by: [vis_not_cel_shading, vis_two_tone_grouping, vis_intrinsic_colored_shadow, vis_structure_line_only, style_two_way_ban]
