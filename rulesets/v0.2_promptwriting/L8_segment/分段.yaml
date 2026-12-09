@@ -97,6 +97,56 @@ items:
 
     '
   fail_hint: 按七段重排，缺的段补写，尤其把次级反应放在动作之后、运镜之前。
+- id: seg_job_split
+  scope: 分段
+  name: 主导JOB单一
+  source: skills/ksrsdv7/SKILL.md:224「6. **【JOB切分律】**：physics↔performance是两种注意力预算——打斗（质量/接触/跟随）和微表演（眼/呼吸/微表情）混在一条prompt里，模型各做一半：**打斗变软，脸变平**。判定问题：这条prompt的主导JOB是什么？有两个诚实答案=里面藏了两条，拆开生成、剪辑台上缝」
+  ask: '一条 prompt 的主导 JOB 是否只有一个（physics 打斗或 performance 微表演），没有两个诚实答案？
+
+    '
+  fail_hint: '把打斗加微表情的条拆成两条：一条打斗、一条脸部特写，剪辑台缝合。
+
+    '
+- id: seg_30s_limit
+  scope: 分段
+  name: 单条不超过30秒
+  source: skills/ksrsdv7/SKILL.md:311「- 30s是硬上限，贵且镜数多必失控」
+  ask: '单条 CLIP 是否不超过 30 秒？
+
+    '
+  fail_hint: '把 45 秒的条拆成 30 秒加 15 秒两条。
+
+    '
+- id: seg_split_rule
+  scope: 分段
+  name: 超四镜独立事件拆十五秒
+  source: skills/ksrsdv7/SKILL.md:312「- 单条>4镜且每镜有独立事件 → 拆成15s×2，每条CLIP单一目标（一段对话/一个空间/一次动作链）」
+  ask: '单条超过 4 镜且每镜有独立事件时，是否拆成 15 秒乘 2，且每条 CLIP 只有单一目标（一段对话、一个空间、一次动作链）？
+
+    '
+  fail_hint: '把 6 镜 30 秒的条拆成两条 15 秒，每条只保留一段对话。
+
+    '
+- id: seg_scene_ref_each
+  scope: 分段
+  name: 每条分段挂场景图
+  source: skills/ksrsdv7/SKILL.md:321「**铁律一：场景图每条必挂。**」
+  ask: '每条分段 CLIP 是否都挂场景参考图，并写该图仅提供空间层次与光照参考、机位由正文定义？
+
+    '
+  fail_hint: '给缺场景图的条补挂场景图，并加锚定句“该图仅提供空间层次与光照参考，机位由正文定义（camera angle defined by the shot text only）”。
+
+    '
+- id: seg_one_core_action
+  scope: 分段
+  name: 一个clip一个核心动作
+  source: skills/ksrsdv7/SKILL.md:378「1. 一个clip一个核心动作，最多两个叠加——动作越多穿帮概率越高」
+  ask: '一个 clip 是否只有一个核心动作，最多两个叠加？
+
+    '
+  fail_hint: '把“她跑、跳、翻滚、拔刀”砍成“她跑、拔刀”两个动作。
+
+    '
 output_format: '逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；
 
   **不要引用证据原文**，不通过只写「缺失：≤15 字」；引不出原文写「无证据」并按不通过处理。

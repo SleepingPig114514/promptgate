@@ -326,3 +326,23 @@ items:
 
     '
   fail_hint: 把拼图中的多格合并到同一个 Subject 定义下。
+- id: vis_toon_shading
+  layer: L5
+  scope: 着色
+  name: 三渲二色阶与描边
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:34「二值/三值色阶+法线描边,阴影色相偏移(同23§一)」
+  ask: 'C-2 镜头是否写明二值或三值色阶 + 法线描边、阴影色相偏移（接 23§一），而不是连续渐变的写实明暗过渡？
+
+    '
+  fail_hint: 把「动漫风格渲染」改成「toon shading, cel-shaded 3D，二值色阶+法线描边，阴影作色相偏移」。
+  tag: 画风域/toon_shaded
+- id: vis_on_twos
+  layer: L5
+  scope: 节奏
+  name: 抽帧至一拍二
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:35「关键动作抽帧至一拍二(平行宇宙签名):3D空间里的作画节奏」
+  ask: '采用错版漫画系（平行宇宙签名）配方的 C-2 镜头里，关键动作段落是否写明抽帧至一拍二（animated on twos），而不是全程平滑插值？
+
+    '
+  fail_hint: 在动作镜头加「stepped animation, animated on twos」，把平滑插值改成抽帧。
+  tag: 画风域/toon_shaded

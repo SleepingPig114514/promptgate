@@ -1,0 +1,12 @@
+unit: cyberpunk
+axis: 题材
+条件: cyberpunk
+layer: 条件
+items:
+- id: style_cyberpunk_tech_and_decay
+  layer: L6
+  name: 赛博朋克科技与衰败同场
+  source: skills/cinema-director/references/美学基础库/08_类型片配方库.md:42「High Tech Low Life,极致科技×极致衰败」 ＋ skills/cinema-director/references/美学基础库/08_类型片配方库.md:42「只有酷科技没衰败污垢」
+  ask: 仅在本段明确选定赛博朋克题材时，检查拟呈现的同一场景是否既写出可见的先进科技实体或现象，也写出可见的环境衰败痕迹。两者缺一则不通过；未明确选择赛博朋克时不适用。
+  fail_hint: 若场景只写全息广告或义体等科技，把衰败落到现场可见的具体对象，例如把「全息广告悬在洁净墙面前」改成「全息广告悬在剥落、露出锈色管线的墙面前」；若只写衰败，补上同场可见的科技实体，例如在墙前亮起一面悬空全息广告。
+  tag: 题材/cyberpunk

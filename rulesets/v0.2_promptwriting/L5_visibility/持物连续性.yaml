@@ -175,6 +175,217 @@ items:
 
     '
   fail_hint: 把“有招牌”改成招牌上的确切字符、语言、所在表面和画面位置。
+- id: vis_no_empty_scene
+  scope: 可见
+  name: 有人活动的场景无空桌空场
+  source: skills/ksrsdv7/SKILL.md:22「空桌=空场=死画面」
+  ask: '有人物活动的场景里，每个桌面、每组、每个区域是否都写有具体人物与动作，而不存在空桌、空场或无人区域？
+
+    '
+  fail_hint: '把“空桌”改成“靠窗一桌两人掰腕，酒碗随动作晃动”。
+
+    '
+- id: vis_character_count
+  scope: 可见
+  name: 人物声明写死人数
+  source: skills/ksrsdv7/SKILL.md:62「⑧ 人物声明：本条画面人物=逐人特征（服装/配饰/口音）·严格N人」
+  ask: '人物声明是否逐人写出服装、配饰、口音等特征，并写明本条严格 N 人？
+
+    '
+  fail_hint: '把“几个人”改成“三人：皮风衣宽肩者、暗红短发者、兜帽圆弧者，严格三人”。
+
+    '
+- id: vis_ref_anchor_line
+  scope: 可见
+  name: 参考图锚定逐张一行三要素
+  source: skills/ksrsdv7/SKILL.md:65「{{Image N}} 逐张一行：「仅提供XX」+「以该图为准严格保持一致」+「机位由正文定义（camera angle defined
+    by the shot text only）」；character sheet注明四视角同一人；状态差异（湿透等）归正文不进锚定」
+  ask: '参考图锚定是否逐张一行，分别写明仅提供什么、以该图为准严格保持一致、机位由正文定义三项？
+
+    '
+  fail_hint: '把“参考图1是场景”改成“{{Image 1}} 仅提供空间层次与光照参考，以该图为准严格保持一致；机位由正文定义（camera angle defined by the shot
+    text only）”。
+
+    '
+- id: vis_crowd_anchor
+  scope: 可见
+  name: 远景每人一个视觉锚点
+  source: skills/ksrsdv7/SKILL.md:115「远景/大场面防丢人：把每个必须在场的人写成"一个视觉锚点+一个组合关系"。」
+  ask: '远景或大场面里每个必须在场的人是否都有一个可辨识视觉锚点加一个组合关系（如三人结成一个紧凑小组）？
+
+    '
+  fail_hint: '把“人群走过”改成“三人结成紧凑小组：皮风衣宽肩、暗红发色一点、兜帽圆弧，被两翼灯火勾出轮廓”。
+
+    '
+- id: vis_ref_positive_only
+  scope: 可见
+  name: 锚定只正向声明提供什么
+  source: skills/ksrsdv7/SKILL.md:121「**只正向声明提供什么**："该图仅提供空间结构/材质/光照参考——本镜机位为XX，机位由正文定义（camera angle defined
+    by the shot text only）"」
+  ask: '参考图锚定是否只正向声明该图提供空间结构、材质或光照等参考内容，并写明机位由正文定义？
+
+    '
+  fail_hint: '把“该图是仰视构图”改成“该图仅提供空间结构与材质，机位由正文定义（camera angle defined by the shot text only）”。
+
+    '
+- id: vis_no_absent_character
+  scope: 可见
+  name: 不提及画面外角色
+  source: skills/ksrsdv7/SKILL.md:124「**画面不出现的角色不提及**（写了角色名=模型认为需要生成→角色复制根因）」
+  ask: '正文与锚定段是否没有提及画面中不出现的角色名字？
+
+    '
+  fail_hint: '删掉背景里不出现的“阿远”，只写“虚焦人影”。
+
+    '
+- id: vis_focus_ref_only
+  scope: 可见
+  name: 每镜只引用焦点角色形象图
+  source: skills/ksrsdv7/SKILL.md:125「**每Shot只引用画面焦点角色的@Image**，背景虚焦角色不引用不提名字，只写"虚焦人影"」
+  ask: '每个 Shot 是否只引用画面焦点角色的 @Image，背景虚焦角色只写虚焦人影而不引用、不提名字？
+
+    '
+  fail_hint: '把背景角色的“@Image 3”删掉，改成“画面深处一个虚焦人影”。
+
+    '
+- id: vis_crowd_empty_plate
+  scope: 可见
+  name: 人群场景参考图用无人版
+  source: skills/ksrsdv7/SKILL.md:128「人群场景参考图=无人版，人群全部由正文生成（锚定段声明deliberately empty）」
+  ask: '人群场景的参考图是否声明为无人版，人群全部由正文生成？
+
+    '
+  fail_hint: '在锚定段加“该场景图为 deliberately empty，人群全部由正文生成”。
+
+    '
+- id: vis_env_dynamics
+  scope: 可见
+  name: 每镜环境动态至少三四项
+  source: skills/ksrsdv7/SKILL.md:209「3. **环境动态必须写**：每Shot至少3-4个环境动态元素（风/灰尘/雾/光焰/水/生物）。2.5不自动补」
+  ask: '每个 Shot 是否至少写 3-4 个环境动态元素（风、灰尘、雾、光焰、水、生物）？
+
+    '
+  fail_hint: '给空镜补“风推雨帘、灰尘在光柱里翻、雾贴地爬、远处水光晃”。
+
+    '
+- id: vis_light_surface
+  scope: 可见
+  name: 角色光照表面五要素
+  source: skills/ksrsdv7/SKILL.md:210「4. **光照-表面交互**：每个可见角色写明主光源方向+照射部位+色温混合+反射光+阴影来源。不写=皮肤与环境脱节。**例外：场景参考强时本条停用**」
+  ask: '场景参考弱或无时，每个可见角色是否写明主光源方向、照射部位、色温混合、反射光、阴影来源？
+
+    '
+  fail_hint: '把“她站在光里”改成“窗光从左侧 45 度打在颧骨，色温偏冷，桌面反光补下颌，右脸落窗框阴影”。
+
+    '
+- id: vis_crowd_three_elements
+  scope: 可见
+  name: 每桌每组写死三要素
+  source: skills/ksrsdv7/SKILL.md:231「2. **每桌/每组写死**：人数+动作+事件三要素。写"两男掷骰爆笑""独眼客盯杯不语"，禁"人来人往/熙熙攘攘"笼统词」
+  ask: '每桌或每组路人是否写死人数、动作、事件三要素，且没有来来往往、熙熙攘攘这类笼统词？
+
+    '
+  fail_hint: '把“人来人往”改成“靠门一桌两男掷骰爆笑，柜台边独眼客盯杯不语”。
+
+    '
+- id: vis_bokeh_not_statue
+  scope: 可见
+  name: 焦外人物不是雕像
+  source: skills/ksrsdv7/SKILL.md:235「6. **虚焦听众不是雕像**：焦外人物也要写头/视线方向+肩微动+错峰反应——虚焦静立读起来像假人。」
+  ask: '焦外人物是否也写有头部或视线方向、肩微动与错峰反应，而不是静立如雕像？
+
+    '
+  fail_hint: '给虚焦人影补“头偏半寸，视线跟着说话人，肩随呼吸微动”。
+
+    '
+- id: vis_light_source_type
+  scope: 可见
+  name: 光源类型方向色温写死
+  source: skills/ksrsdv7/SKILL.md:277「- [ ] 光源错误 — 写死光源类型+方向+色温；闪回/特殊场逐镜确认，禁默认环境色」
+  ask: '每个镜头是否写死光源类型、方向、色温，且闪回或特殊场没有默认环境色？
+
+    '
+  fail_hint: '把“环境光”改成“主光等于左窗月光，色温 5600K，右脸落窗框阴影”。
+
+    '
+- id: vis_anchor_checklist
+  scope: 可见
+  name: 正文实体逐项有锚定
+  source: skills/ksrsdv7/SKILL.md:327「**挂图核对清单（执行方法·写完锚定段必跑）**——把正文（含站位声明）里出现的每个实体列成清单：角色/道具/场景结构逐项列出，逐一对照挂图，缺一个补一个。**但凡正文里出现的都得有锚定**。不要按"焦点角色+凑够张数"的思路定挂图——那是反复漏锚定的根因。参考图张数上限为锚定让位（6张8张照挂）」
+  ask: '正文（含站位声明）里出现的每个角色、道具、场景结构，是否都能在挂图中找到对应锚定，没有缺锚？
+
+    '
+  fail_hint: '把正文实体逐项列出，给缺锚的“旧皮革卡座”补挂局部场景图。
+
+    '
+- id: vis_character_ref_always
+  scope: 可见
+  name: 角色入画必挂形象图
+  source: skills/ksrsdv7/SKILL.md:328「**角色出镜必挂形象图**——角色身影入画就必须挂其形象参考图，哪怕只是画面深处静立的背景身影、虚焦半身。漏挂=该角色形象自由发挥，跨条对不上」
+  ask: '角色身影入画时（包括画面深处静立或虚焦半身），是否都挂了其形象参考图？
+
+    '
+  fail_hint: '给背景虚焦角色补挂形象图，哪怕只露半身。
+
+    '
+- id: vis_prop_ref
+  scope: 可见
+  name: 道具出镜必挂道具图
+  source: skills/ksrsdv7/SKILL.md:330「**道具出镜必挂道具图**——道具状态要与镜中状态对上（见下方两态冲突）」
+  ask: '出镜道具是否挂了道具图，且道具图状态与镜中状态一致？
+
+    '
+  fail_hint: '给开盖的箱子换挂开盖状态道具图，撤掉闭合箱图。
+
+    '
+- id: vis_prop_two_states
+  scope: 可见
+  name: 道具两态不混挂
+  source: skills/ksrsdv7/SKILL.md:331「**道具两态冲突**——同一道具的两张不同状态参考图（如闭合箱vs开盖箱）同时挂会互拆，模型出混合态。"只露一瞬"的镜不挂全貌参考图——全貌图是反向力，引导它提前露全貌。一瞬只写轮廓级文字描述，全貌锚定归专门的reveal镜挂」
+  ask: '同一道具的两种状态参考图是否没有同时挂，只露一瞬的镜是否没有挂全貌图？
+
+    '
+  fail_hint: '把闭合箱与开盖箱两张图撤掉一张；一瞬镜只写轮廓文字，全貌图留给 reveal 镜。
+
+    '
+- id: vis_mirror_write
+  scope: 可见
+  name: 镜面反射内容文字写死
+  source: skills/ksrsdv7/references/camera_language.md:133「镜像内容必须文字写死（模型不会自动镜像）」
+  ask: '有镜面反射的镜，镜中内容是否用文字逐项写死（谁、什么姿态、什么物件在镜里），而不是只写「镜中映出他」？
+
+    '
+  fail_hint: 补写「镜中是他左半张脸、右手握着杯子，镜里杯子比本体低半寸」。
+- id: vis_light_jump_story_cue
+  name: 同场光比或色温突变有剧情触发
+  source: skills/cinema-director/references/美学基础库/04_光影体系.md:222「同场景内光是否统一、跃迁是否绑定剧情?」 ＋ skills/cinema-director/references/美学基础库/04_光影体系.md:222「光比/色温跃迁必须对应情绪事件,不能无缘由跳变。」
+  ask: 稿面明确交代前后仍是同一连续场景，且把光比或色温写成突然跃迁时，是否把跃迁落到稿面一个可指认的剧情事件上？正常缓变、未写出跃迁、转场或时间省略不触发。
+  fail_hint: 在同一处写出触发事件与紧接着发生的光变，例如人物关上炉门时暖火光骤灭，房内只剩窗口冷天光；没有剧情变化时，保留前后既定照明，不另造突变。
+- id: vis_light_physical
+  scope: 光线
+  name: 光线写物理句不写术语
+  source: skills/ksrsdv7/references/camera_language.md:142「术语只进导演推理段当速记；进正文的必须是右列物理句（或以其为底改写）」
+  ask: '正文里的光线是否按术语对照表右列的物理句（或以其为底改写）来写，而不是 Rembrandt、Top Light、Golden Hour 这类术语速记？
+
+    '
+  fail_hint: 把「Rembrandt 侧光」改成「窗口光从侧前方 45° 照过来，暗面脸颊上有一块指甲盖大的三角光斑」。
+- id: vis_complement_shadow_neutral
+  scope: 光影
+  name: 互补配色的阴影取中性冷灰
+  source: skills/cinema-director/references/美学基础库/01_色彩体系.md:122「阴影为中性冷灰而非青色」
+  ask: 提示词若声明橙青互补（即 L122 那条「橙青糊满、阴影发青高光发橙互相污染」的病理）时，是否写明阴影为中性冷灰而非青色？
+  fail_hint: 把「阴影发青、高光发橙」改成「阴影为中性冷灰，暖色只从一处光源漏入」。
+- id: vis_speed_domain_tools
+  scope: 速度感
+  name: 速度感须用本域工具
+  source: skills/cinema-director/references/21_渲染域总开关_写实×动漫×3DCG.md:57「| **速度感来源** | 运动模糊+光轨拖尾+空气总动员 |
+    **速度线+smear拖影+背景流线化**(工具在23) | 运动模糊+FOV动态变化+粒子拖尾 |」
+  ask: '速度感的表现是否取自本域工具（A运动模糊+光轨／B速度线+smear拖影／C运动模糊+FOV变化+粒子拖尾），没有跨域乱用？
+
+    '
+  fail_hint: '把跨域速度感工具换成本域的，如2D段用速度线+smear替换运动模糊光轨。
+
+    '
 output_format: '逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；
 
   **不要引用证据原文**，不通过只写「缺失：≤15 字」；引不出原文写「无证据」并按不通过处理。

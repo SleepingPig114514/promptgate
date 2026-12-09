@@ -71,18 +71,18 @@ items:
   scope: 配音组
   name: 对白三拍
   source: skills/ksrsdv7/SKILL.md:254「对白三拍+AU分工律（带台词镜必过）」
-  ask: '每句关键台词是否有「拍」：
+  ask: '每句关键台词是否写全三拍：
 
-    开口前（pre-line：吸气／吞咽／抬眼）
+    开口前（pre-line：吞咽／吸气／舔唇／姿态准备）
 
-    说话中（during：重音落哪个词、语速变化）
+    说话中（during：重音落在哪个词＋走什么物理通道——鼻孔／瞳孔／声调）
 
-    说完后（post-line：停住／锁凝／呼气）
+    说完后（post-line：0.5 秒锁凝或屏息，再释放）
 
-    三拍至少要有两拍；只有台词本体而无前后的，判不通过。
+    三拍须写全；只有单句 2 秒内的超短镜头可只写两拍，但开口前的准备与说完后的收束不能同时缺。只有台词本体而无前后的，判不通过。
 
     '
-  fail_hint: 只有台词本体，没有开口前的准备与说完后的停顿
+  fail_hint: 只有台词本体，没有开口前的准备与说完后的收束；或三拍只写了一拍
   verify: null
   spec: 配音
 - id: voice_jcut
@@ -428,6 +428,107 @@ items:
 
     '
   fail_hint: 补独立音乐章节，把五项逐项写全，歌词只用用户提供或明确接受的文本。
+- id: voice_dialogue_inline
+  scope: 声音
+  name: 台词嵌正文并注口音声调
+  source: skills/ksrsdv7/SKILL.md:75「台词嵌正文（引号+括号注口音/声调/气声）」
+  ask: '台词是否嵌在 Shot 正文内，并用引号加括号注明口音、声调或气声？
+
+    '
+  fail_hint: '把台词移入对应动作句后，写成“「走。」（沙哑低音，尾字收气）”。
+
+    '
+- id: voice_quotes_only
+  scope: 声音
+  name: 只说引号内台词
+  source: skills/ksrsdv7/SKILL.md:242「2. **台词只说引号内**：Seedance自己会加uhm/轻笑/整句——带台词的条写死「只说引号内台词，无台词者完全静默」」
+  ask: '带台词的条是否写死只说引号内台词、无台词者完全静默？
+
+    '
+  fail_hint: '在声音设计段补“只说引号内台词，无台词者完全静默”。
+
+    '
+- id: voice_readable_text
+  scope: 声音
+  name: 引号内只放真台词
+  source: skills/ksrsdv7/SKILL.md:244「4. **可读文本=配音请求（最隐蔽的坑）**：正文里任何引号内的字都可能被念出来——「they exchange a look
+    that says "you too?"」这行会被读出来！潜台词写可见行为（「颌绷紧，目光停住」），加no dialogue都没用，可读文本还在那里」
+  ask: '正文引号内是否只有真台词，没有会被念出的潜台词文本（如 you too?）？
+
+    '
+  fail_hint: '把“两人对视，交换一个‘你也是？’的眼神”改成“两人对视，颌绷紧，目光停住”。
+
+    '
+- id: voice_name_phonetic
+  scope: 声音
+  name: 生僻名字加注音
+  source: skills/ksrsdv7/SKILL.md:245「5. **生僻名字加注音**，否则模型念崩」
+  ask: '台词或正文里出现生僻人名、地名、专名时，是否在该名称后紧跟注音（如「饕餮（tāo tiè）」），让模型能照音读出而不是念崩？
+
+    '
+  fail_hint: '把“饕餮”改成“饕餮（tāo tiè）”。
+
+    '
+- id: voice_four_channels
+  scope: 声音
+  name: 音频四通道语法
+  source: skills/ksrsdv7/SKILL.md:249「- 四通道：`（）`音乐 · `<>`音效 · `{}`台词 · `【】`字幕」
+  ask: '使用音频通道语法时，音乐是否用（）、音效是否用 <>、台词是否用 {}、字幕是否用【】？
+
+    '
+  fail_hint: '把台词外的说明文字从 {} 里移出，改成 {台词} 只包台词。
+
+    '
+- id: voice_language_line
+  scope: 声音
+  name: 非中文台词挂语言行
+  source: 'skills/ksrsdv7/SKILL.md:250「- 非中文台词挂语言行：`Dialogue language: authentic Los Angeles English.
+    The man says: {No way, you actually made it.}`（英文台词被读成中文时的官方修复法）」'
+  ask: '非中文台词是否挂 Dialogue language 行并给出原语言？
+
+    '
+  fail_hint: '在台词前补“Dialogue language: authentic Los Angeles English. The man says: {No way, you actually
+    made it.}”。
+
+    '
+- id: voice_no_music_paren
+  scope: 声音
+  name: 抑制音乐写在括号外
+  source: skills/ksrsdv7/SKILL.md:251「- **坑**：`(no music)`写在括号里会被当音乐提示——抑制音乐要写在括号外的正文里」
+  ask: '抑制音乐是否写在括号外的正文里，而不是写成 (no music)？
+
+    '
+  fail_hint: '把“(no music)”改成正文句“本段没有音乐”。
+
+    '
+- id: voice_attribution
+  scope: 声音
+  name: 台词归属双绑定
+  source: skills/ksrsdv7/SKILL.md:264「- **台词归属双绑定**：说话者写"his/her lips move in sync"（画内）或"voice from XX"（画外），防串角」
+  ask: '每句台词是否双绑定说话者（画内写 lips move in sync，画外写 voice from XX）？
+
+    '
+  fail_hint: '给画外台词补“voice from the next room”，给画内台词补“his lips move in sync”。
+
+    '
+- id: voice_voiceover
+  scope: 声音
+  name: 旁白clip嘴唇不动零环境音
+  source: skills/ksrsdv7/SKILL.md:265「- **旁白clip**：全程voice-over，嘴唇绝对不动（⚠️CRITICAL级别声明）；仅voice-over声音，零环境音零BGM」
+  ask: '旁白 clip 是否声明全程 voice-over、嘴唇绝对不动，且零环境音零 BGM？
+
+    '
+  fail_hint: '在旁白条补“全程 voice-over，嘴唇绝对不动（CRITICAL）；仅 voice-over 声音，零环境音零 BGM”。
+
+    '
+- id: voice_footstep_gait
+  scope: 声音
+  name: 脚步声写步态特征
+  source: skills/ksrsdv7/references/camera_language.md:189「脚步声写步态特征（重踩/轻踩/碎步拖拽/稳健步）」
+  ask: '声音设计里写了脚步声（有声源、非静音处理）的镜，是否写出步态特征（重踩、轻踩、碎步拖拽、稳健步），而不是只写「传来脚步声」？
+
+    '
+  fail_hint: 把「传来脚步声」改成「碎石上急促的碎步，脚跟拖出半拍沙响」。
 output_format: '逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；
 
   **不要引用证据原文**，不通过只写「缺失：≤15 字」；引不出原文写「无证据」并按不通过处理。

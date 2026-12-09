@@ -538,6 +538,134 @@ items:
 
     '
   fail_hint: 给动作补上对象与方向，用可比较的幅度和速度词替换“快速”“大幅”这类笼统说法，并按先后排序。
+- id: act_breath_blink
+  scope: 演出
+  name: 角色有不自主呼吸眨眼
+  source: skills/ksrsdv7/SKILL.md:22「没写眨眼呼吸=恐怖片」
+  ask: '每个出镜角色是否写有呼吸、眨眼或微晃等不自主反应？
+
+    '
+  fail_hint: '把“她站着”改成“肩线随呼吸起伏，眨一次眼，视线回到对方脸上”。
+
+    '
+- id: act_motion_weight
+  scope: 演出
+  name: 运动有惯性和重量
+  source: skills/ksrsdv7/SKILL.md:60「⑥ 人物运动物理锁定：所有运动有惯性和重量——逐项物理·fabric follows mass and air resistance」
+  ask: '是否逐项写明人物运动的惯性、重量，以及布料随质量与空气阻力的运动？
+
+    '
+  fail_hint: '把“她转身”改成“她转身时肩先动，重心压后脚跟，衣摆因惯性滞后半拍再甩回”。
+
+    '
+- id: act_no_frozen_au
+  scope: 演出
+  name: AU码后接事件去向
+  source: skills/ksrsdv7/SKILL.md:203「3. **AU=关键节点加强器**：码只钉情绪链转折点，不铺满；码后接续句=事件去向（头微微向后仰/把手收回膝上），**禁冻结句**——「眉毛钉在这个高度/眉间一直锁着」=文字化的暂停，模型字面执行=僵尸脸（实测事故）」
+  ask: 'AU 码后是否接事件去向（头微仰、手收回膝上），没有眉毛钉在这个高度、眉间一直锁着等冻结句？
+
+    '
+  fail_hint: '把“眉间一直锁着”改成“眉间锁一下，随即视线移开，肩线落回”。
+
+    '
+- id: act_four_layer_dynamics
+  scope: 演出
+  name: 全身动力学四层面
+  source: skills/ksrsdv7/SKILL.md:208「2. **全身动力学链**：每个动作写全四层面——主动件+稳定件+补偿件+不自主反应。只写"转头"不写颈椎旋转+肩膀跟转+重心微移=恐怖片」
+  ask: '每个动作是否写全主动件、稳定件、补偿件、不自主反应四层面？
+
+    '
+  fail_hint: '把“转头”改成“颈椎先旋，肩跟着转，重心微移，眨眼一次”。
+
+    '
+- id: act_group_stagger
+  scope: 演出
+  name: 群体反应错峰时序
+  source: skills/ksrsdv7/SKILL.md:234「5. **群体错峰时序模板（写死数字）**：群体反应绝不完美同步——「甲先转头，0.4s后乙，再0.4s丙」。单人错峰0.2s律的群体版，反应扩散阶梯的时序执行写法」
+  ask: '群体反应是否写出错峰时序（甲先转头、0.4s 后乙、再 0.4s 丙），而不是全体同步？
+
+    '
+  fail_hint: '把“众人回头”改成“甲先转头，0.4s 后乙，再 0.4s 丙，视线依次落到门口”。
+
+    '
+- id: act_au_split
+  scope: 演出
+  name: 嘴说词眼演戏
+  source: skills/ksrsdv7/SKILL.md:257「2. **AU分工律——嘴说词，眼演戏**：带台词的beat里，AU调度只管眉/眼/颊（表情肌肉），唇/颌让位给lip-sync音素；显式唇颌AU（12/15）只做表达性覆盖（假笑），不管发音——混管会打架（表情码vs音素码抢同一块肌肉）」
+  ask: '带台词的 beat 里，AU 是否只挂眉、眼、颊，唇、颌零码（12/15 只做表达性覆盖）？
+
+    '
+  fail_hint: '删掉唇、颌 AU 码，只保留“眉峰抬 2mm、眼睑收窄、颊肌绷紧”。
+
+    '
+- id: act_no_standing
+  scope: 演出
+  name: 角色无站桩A-pose
+  source: skills/ksrsdv7/SKILL.md:275「- [ ] 站桩/A-pose — 每个角色每个时段都有动作动词」
+  ask: '每个角色每个时段是否都有动作动词，没有站桩或 A-pose？
+
+    '
+  fail_hint: '把“她站着”改成“她重心换到左脚，手指在杯沿转半圈”。
+
+    '
+- id: act_no_static_pose
+  scope: 演出
+  name: 持续姿势不超两秒
+  source: skills/ksrsdv7/SKILL.md:363「4. **字面画面自检**：跑≠快步走（动词强度分级）；持续姿势超2秒=僵尸（持续状态写动作循环）；意象必须翻译成动作序列（"肃杀"→按肃杀动作序列写）。」
+  ask: '持续姿势是否没有超过 2 秒，超过时是否写成动作循环？
+
+    '
+  fail_hint: '把“她站了 3 秒”改成“她站着，重心在两脚间换一次，手指收紧又松开”。
+
+    '
+- id: act_verb_intensity
+  scope: 演出
+  name: 动词强度分级
+  source: skills/ksrsdv7/SKILL.md:363「4. **字面画面自检**：跑≠快步走（动词强度分级）」
+  ask: '动词强度是否分级准确（跑不等于快步走），没有用弱动词代替强动作？
+
+    '
+  fail_hint: '把“快步走”改成“跑，前脚掌先着地，手臂大幅摆动”。
+
+    '
+- id: act_no_edge_exit
+  scope: 演出
+  name: 结尾朝镜头走来黑掉
+  source: skills/ksrsdv7/SKILL.md:379「2. 角色走路→朝镜头走来→黑掉=有力结尾；不要让角色走向画面边缘的门口/巷口（易穿墙）」
+  ask: '角色结尾是否朝镜头走来后黑掉，而不是走向画面边缘的门口或巷口？
+
+    '
+  fail_hint: '把“她走向巷口”改成“她朝镜头走来，两步后黑场”。
+
+    '
+- id: act_no_tears
+  scope: 演出
+  name: 悲伤默认不落泪
+  source: skills/ksrsdv7/references/camera_language.md:90「眼里湿光带catchlight，永不溢出」
+  ask: '剧本没有明确要求落泪、且稿面未另行指定干涩或不见眼写法的悲伤镜，是否按默认写成眼里一层湿光带 catchlight 而不溢出，正文没有出现「泪珠滚落」「泪水流下脸颊」？
+
+    '
+  fail_hint: 把「泪水顺着脸颊滑下」改成「眼里一层湿光，catchlight 挂在瞳仁上，始终没有溢出」。
+- id: act_moment_starter
+  scope: 演出
+  name: 主体动作句以刚完成的瞬间起手
+  source: skills/ksrsdv7/references/moment-attention.md:38「Moment句式用在Shot正文的主体动作句——替换状态描述，不额外加层」
+  ask: '在采用 Moment 句式（替换状态描述、不额外加层）的 Shot 里，承载主体动作的那一句是否以刚完成的瞬间动作起手，而不是静态状态或场景说明？
+
+    '
+  fail_hint: '把静态状态句「她站着」改成「她刚刚停下脚步」这类刚完成的瞬间动作起手。
+
+    '
+- id: act_anticipation_hold
+  scope: 张力
+  name: 镜头停在爆发前一拍
+  source: skills/ksrsdv7/references/moment-attention.md:41「Anticipation镜（爆发前一秒）在导演推理段标注，张力曲线顶点前置一拍——观众补全的下一秒比演出来的爆发重」
+  ask: '在按 Anticipation 镜处理（爆发前一秒在导演推理段标注）的镜头里，是否停在爆发动作发生前一拍，而不是把爆发顶点完整演完？
+
+    '
+  fail_hint: '把「两人相撞」改成「两根竹子缓慢回弹、尚未相撞」的爆发前一拍。
+
+    '
 output_format: '逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；
 
   **不要引用证据原文**，不通过只写「缺失：≤15 字」；引不出原文写「无证据」并按不通过处理。

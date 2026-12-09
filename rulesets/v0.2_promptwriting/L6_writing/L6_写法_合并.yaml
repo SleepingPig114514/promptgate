@@ -231,6 +231,147 @@ items:
 
     '
   fail_hint: 按命中的方言文档重写素材 role 与正文结构，删掉相近模型的字段名和语法。
+- id: wri_visible_audible_only
+  scope: 写法
+  name: 正文只写可见或可听内容
+  source: skills/ksrsdv7/SKILL.md:23「每个字必须描述画面中可见或可听的内容」
+  ask: '正文每一句是否只描述画面中可见或可听的内容，而不含剧情原因、心理动机、抽象情感？
+
+    '
+  fail_hint: '把“因为他害怕”改成“喉结滚动，视线避开，手指收紧”。
+
+    '
+- id: wri_negative_block
+  scope: 写法
+  name: NEGATIVE段三项与看镜头禁令
+  source: skills/ksrsdv7/SKILL.md:84「英文短语+中文括注·3-8项（场景特定；必含 characters looking at the camera）」
+  ask: '[NEGATIVE] 段是否为 3-8 项英文短语加中文括注，且必含 characters looking at the camera？
+
+    '
+  fail_hint: '把九项以上负面词砍到六项，并补上“characters looking at the camera（人物看镜头）”。
+
+    '
+- id: wri_defense_words
+  scope: 写法
+  name: 正文防御词清零
+  source: skills/ksrsdv7/SKILL.md:93「**防御词禁入正文**——never / no / not / exactly / 禁止 / 避免，一个不进。」
+  ask: '正文（STYLE LOCK 之后到 BGM 之前）是否零 never、no、not、exactly、禁止、避免？
+
+    '
+  fail_hint: '把正文里的“never only two people”删掉，改成正向“画面里恰好两个人”，禁令移入 [NEGATIVE]。
+
+    '
+- id: wri_age_en
+  scope: 写法
+  name: 英文年龄词全禁
+  source: skills/ksrsdv7/SKILL.md:99「英文全禁——boy / girl / child / teen / kid（filter读到未成年人立刻收紧内容尺度）」
+  ask: '正文英文是否零 boy、girl、child、teen、kid？
+
+    '
+  fail_hint: '把“a young girl”改成“a slight figure in a damp school jacket”。
+
+    '
+- id: wri_age_zh
+  scope: 写法
+  name: 中文年龄词用身份动作替代
+  source: skills/ksrsdv7/SKILL.md:99「未成年角色+情绪冲突戏组合时优先用替代写法：服装/身份/动作（「穿湿透风衣的精瘦信使」不是「22岁年轻人」；「穿校服外套的男生」优于「高中生男生」）」
+  ask: '未成年角色加情绪冲突戏时，中文是否用服装、身份或动作替代男孩、女孩、孩子、少年、少女、小孩、年轻等年龄词？
+
+    '
+  fail_hint: '把“22岁的年轻人”改成“穿湿透风衣的精瘦信使”。
+
+    '
+- id: wri_ref_no_angle
+  scope: 写法
+  name: 不描述参考图角度构图
+  source: skills/ksrsdv7/SKILL.md:122「**绝不描述参考图本身是什么角度/构图**——"该图是仰视构图"="教坏模型"」
+  ask: '锚定段是否完全没有描述参考图本身的角度或构图？
+
+    '
+  fail_hint: '删掉“该参考图是仰视构图”，只保留“仅提供空间层次与光照参考”。
+
+    '
+- id: wri_grid_negative
+  scope: 写法
+  name: 四宫格加负向锚定行
+  source: skills/ksrsdv7/SKILL.md:129「角色四宫格做参考时加负向锚定行：「四宫格里的棚拍灰底与柔光一律忽略，不进入画面」——只封参考图的光态与背景，不描述构图机位（见参考权威四律第4条）」
+  ask: '用角色四宫格做参考时，锚定段是否有棚拍灰底与柔光一律忽略、不进入画面的负向锚定行？
+
+    '
+  fail_hint: '补一行“四宫格里的棚拍灰底与柔光一律忽略，不进入画面”。
+
+    '
+- id: wri_no_metaphor
+  scope: 写法
+  name: 反比喻
+  source: skills/ksrsdv7/SKILL.md:151「1. **反比喻** — "像XX/如XX/仿佛XX"全删，直接写视觉事实」
+  ask: '正文是否零像XX、如XX、仿佛XX的比喻句？
+
+    '
+  fail_hint: '把“像刀一样的光”改成“一道窄光切过桌面”。
+
+    '
+- id: wri_no_costume
+  scope: 写法
+  name: 反衣物重复描写
+  source: skills/ksrsdv7/SKILL.md:152「2. **反衣物描写** — 服装已由@Image锚定，除特写外不重复描写（衣物随动作/风的运动可以写）」
+  ask: '除特写外，正文是否不重复描写已由 @Image 锚定的服装？
+
+    '
+  fail_hint: '删掉“他穿着黑色皮风衣”，只保留“衣摆被风掀起”。
+
+    '
+- id: wri_no_eye_color
+  scope: 写法
+  name: 反眼色
+  source: skills/ksrsdv7/SKILL.md:153「3. **反眼色** — 禁写瞳孔/虹膜颜色，统一写"视线看向XX"」
+  ask: '正文是否零瞳孔或虹膜颜色描写，统一写成视线看向XX？
+
+    '
+  fail_hint: '把“蓝色的瞳孔”改成“视线看向门口”。
+
+    '
+- id: wri_warning_reasoning_only
+  scope: 写法
+  name: 警告性文字只进导演推理
+  source: skills/ksrsdv7/SKILL.md:194「- **⚠️失败模式预警只写在导演推理段**（不复制给模型），正文不出现任何警告性文字」
+  ask: '正文是否零警告性文字（⚠️、注意、失败模式、防止），所有预警只写在导演推理段？
+
+    '
+  fail_hint: '把正文里的“注意不要穿帮”删掉，移到导演推理段的失败模式预警。
+
+    '
+- id: wri_negative_patch_count
+  scope: 写法
+  name: NEGATIVE补丁少于八条
+  source: skills/ksrsdv7/SKILL.md:222「4. **【NEGATIVE补丁计数器】**：为「预防生成跑偏」写的NEGATIVE条目≥8条=正文密度超载报警→回正文减密度。补丁是报警器不是解决方案。」
+  ask: '[NEGATIVE] 里为预防跑偏写的补丁是否少于 8 条？
+
+    '
+  fail_hint: '把八条以上补丁砍到五条，回正文减并发事件。
+
+    '
+- id: wri_image_to_action
+  scope: 写法
+  name: 意象翻译成动作序列
+  source: skills/ksrsdv7/SKILL.md:363「意象必须翻译成动作序列（"肃杀"→按肃杀动作序列写）」
+  ask: '抽象意象是否已翻译成动作序列（肃杀写成肃杀动作序列），正文没有抽象意象词？
+
+    '
+  fail_hint: '把“气氛肃杀”改成“风停，旗绳绷直，所有人手按刀柄，无人说话”。
+
+    '
+- id: comp_no_cross_domain_light_keys
+  scope: 质感
+  name: 质感情感参数层禁止跨域混抄光影钥匙
+  source: skills/cinema-director/references/21_渲染域总开关_写实×动漫×3DCG.md:71「**②画面质感参数层**:按§二对照表取本域光影钥匙,禁止跨域混抄(写实提示词里出现
+    cel shading=事故)。」
+  ask: '画面质感参数层的光影钥匙是否全部取自本域、没有混入其他域的光影词（如写实域出现 cel shading、动漫域出现 subsurface scattering）？
+
+    '
+  fail_hint: '把跨域光影词删掉换成同域钥匙，如写实域用 motivated lighting 替换 cel shading。
+
+    '
 output_format: '逐项一行，按编号对齐，不许合并成一段；判定只写 通过/不通过/不适用 三个词之一；
 
   **不要引用证据原文**，不通过只写「缺失：≤15 字」；引不出原文写「无证据」并按不通过处理。

@@ -2,7 +2,7 @@ name: antidestroy_min
 label_zh: 不毁片最小判据
 version: 0.2
 base: v0.1_antidestroy
-status: 扩版：主线 129 条 always ＋ _cond/ 六轴条件条 40 条（待实跑校准）（自动刷新：主库 161 ＋ 条件 40 = 201）
+status: 扩版：主线 129 条 always ＋ _cond/ 六轴条件条 40 条（待实跑校准）（自动刷新：主库 253 ＋ 条件 95 = 348）
 date: 2026-12-07
 default: true
 purpose: 在 v0.1 基础上并入 h3-realtime-toon-cgi 与 scene-tone-calibration；条件判据按六轴标签拆到 _cond/
@@ -12,12 +12,12 @@ note: |-
   迁移：三渲二 35 条 → _cond/画风域/toon_shaded.yaml；打斗 4 条 → _cond/内容/fight_only.yaml；
   高速 1 条 → _cond/内容/speed_check.yaml。条件条各自保留原 layer，归包仍按条目自己的层。
 counts:
-  A: 48
-  B: 86
-  C: 27
-  total: 161
-  cond: 40
-  all_total: 201
+  A: 69
+  B: 138
+  C: 46
+  total: 253
+  cond: 95
+  all_total: 348
 scope: |
   只拦会拍废或说不清的东西（几何出画、切点收束、视角归属、命中拍数、关系变化、可指认性…）。
   不判「好不好看」：构图美感、光影风格、招式选择、表演层次不在本集范围。

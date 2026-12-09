@@ -2,4 +2,226 @@ unit: cg_3dcg
 axis: 画风域
 条件: cg_3dcg
 layer: 条件
-items: []
+items:
+- id: cam_antiphysical_cap
+  layer: L4
+  scope: 运镜
+  name: 反物理运镜每场一颗上限
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:64「拍不出来的运镜(穿墙/无限环绕/瞬移机位)**每场≤1颗**」
+  ask: '每场戏中写实摄影机拍不出来的运镜（穿墙、无限环绕、瞬移机位）是否不超过 1 颗？
+
+    '
+  fail_hint: 把同场第 2 颗穿墙或瞬移镜头改成可实拍的推拉摇移，每场只留 1 颗反物理运镜。
+  tag: 画风域/cg_3dcg
+- id: vis_skin_sss
+  layer: L5
+  scope: 材质
+  name: 皮肤次表面散射
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:23「SSS次表面散射是"活人开关":耳廓透光/指尖泛红;无SSS=蜡像」
+  ask: 'C-1 镜头里的人物皮肤是否写明了次表面散射（SSS），并具体点到耳廓透光、指尖泛红这类透光部位？
+
+    '
+  fail_hint: 把「皮肤光滑白皙」改成「subsurface scattering skin, translucent ear rim」，并保留耳廓与指尖的透光描述。
+  tag: 画风域/cg_3dcg
+- id: vis_cloth_microfiber
+  layer: L5
+  scope: 材质
+  name: 布料纤维与自重下垂
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:24「织物微纤维+自重下垂;丝绸高光各向异性」
+  ask: 'C-1 镜头里的服装是否写明织物微纤维与自重下垂的褶皱；其中丝绸衣料另写各向异性高光（非丝绸不要求）？
+
+    '
+  fail_hint: 把「古装长袍」改成「fabric microfiber detail」，并补一句衣料随自重下垂；仅丝绸衣料加「anisotropic silk sheen」。
+  tag: 画风域/cg_3dcg
+- id: vis_hair_strands
+  layer: L5
+  scope: 人物
+  name: 发丝分股与碎发透光
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:25「发丝分股+边缘碎发透光,整块头发=头盔感」
+  ask: 'C-1 人物的头发是否写到分股发丝；在逆光/侧逆光镜里，边缘碎发是否透亮，而不是整块成型、没有单根发丝？
+
+    '
+  fail_hint: 把「黑色长发」改成「strand-level hair」；逆光镜再加「backlit flyaway hairs」。
+  tag: 画风域/cg_3dcg
+- id: vis_lens_imperfections
+  layer: L5
+  scope: 镜头
+  name: 镜头光学缺陷
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:28「主动加缺陷:景深呼吸/色差/眩光/暗角——太干净=渲染器味」
+  ask: 'C-1 镜头的画面是否写明至少一项镜头光学缺陷（景深呼吸、色差、眩光、暗角），而不是干净到没有任何镜头痕迹的纯渲染画面？
+
+    '
+  fail_hint: 把「超清无瑕疵纯净渲染」改成「cinematic lens imperfections, anamorphic flare」，并加暗角与景深呼吸。
+  tag: 画风域/cg_3dcg
+- id: vis_bloom_budget
+  layer: L5
+  scope: 光
+  name: 光晕只给最亮光源
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:46「bloom只许给全画面**最亮的1-2个光源**,其余光零光晕:"光晕克制,仅主光源轻微晕开,其余灯光边缘干净"」
+  ask: '按去假十律处理真实 CG 工业质感时，光晕是否只写在画面最亮的 1-2 个光源上，其余灯光边缘干净？
+
+    '
+  fail_hint: 把「全图泛光/强 bloom」改成「光晕克制,仅主光源轻微晕开,其余灯光边缘干净」。
+  tag: 画风域/cg_3dcg
+- id: vis_wear_history
+  layer: L5
+  scope: 材质
+  name: 材质使用史磨损
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:47「每件材质写使用史:"边缘磨损露底色/划痕/指纹油渍/漆面剥落"」
+  ask: '真实 CG 工业质感的场景里，画面每件主要材质是否写了使用史（磨损/划痕/指纹油渍/漆面剥落至少一项），而不是商品渲染图式的全新出厂状态？
+
+    '
+  fail_hint: 把「崭新光洁」改成「边缘磨损露底色, 指纹油渍」，并给高频触摸处加划痕。
+  tag: 画风域/cg_3dcg
+- id: vis_stain_gradient
+  layer: L5
+  scope: 环境
+  name: 污渍梯度
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:48「地面墙面写污渍梯度:"踢脚线积灰、雨痕水渍、**人常走的路径被磨得发亮**"」
+  ask: '工业质感场景的地面与墙面是否写了污渍梯度（踢脚线积灰、雨痕水渍、人常走路径磨亮；示例不要求凑够两项）？
+
+    '
+  fail_hint: 把「干净整洁的地面」改成「踢脚线积灰、雨痕水渍、人常走的路径被磨得发亮」。
+  tag: 画风域/cg_3dcg
+- id: vis_contact_shadow
+  layer: L5
+  scope: 空间
+  name: 物体接地阴影
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:49「每个物体写与地面的关系:"接触阴影清晰,物体底部环境光遮蔽"」
+  ask: 'C-1 工业质感镜头里，落地物体是否写明与地面的关系（接触阴影清晰、底部环境光遮蔽），而不是没有阴影的悬浮摆位？
+
+    '
+  fail_hint: 把「道具摆在地上」改成「接触阴影清晰,物体底部环境光遮蔽」，删掉无影悬浮的摆法。
+  tag: 画风域/cg_3dcg
+- id: vis_roughness_breakup
+  layer: L5
+  scope: 材质
+  name: 反射破碎不均
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:50「同一表面反射必须不均匀:"反射破碎变化,湿一块干一块,指痕处哑光"」
+  ask: '工业质感场景里，同一表面的反射是否写明不均匀（湿一块干一块、指痕处哑光这类；示例不必逐项）？
+
+    '
+  fail_hint: 把「均匀反光镜面高光」改成「反射破碎变化,湿一块干一块,指痕处哑光」。
+  tag: 画风域/cg_3dcg
+- id: vis_atmos_layers
+  layer: L5
+  scope: 空气
+  name: 大气介质分层
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:51「介质按景深分三层:"前景微尘颗粒漂浮、中景薄霾、远景大气透视变淡";体积光里**灰尘可见**」
+  ask: '在有气氛深度的镜里（有霾、尘或体积光的场景），空气介质是否按景深分三层写；若写了体积光，是否写明灰尘可见？
+
+    '
+  fail_hint: 把「空气通透无尘」改成「前景微尘颗粒漂浮、中景薄霾、远景大气透视变淡」；写了体积光再加「体积光里灰尘可见」。
+  tag: 画风域/cg_3dcg
+- id: vis_low_sat_grade
+  layer: L5
+  scope: 色彩
+  name: 低饱和底加统一调色
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:52「AI默认高饱和糖果色;真CG是"低饱和环境底色+饱和度点名给1-2处+全片统一电影调色"」
+  ask: '在真实 CG 工业质感里（不在高饱和漫画系、童话系分区的场合），色彩是否写成低饱和环境底色、饱和度只点给 1-2 处重点，并有统一电影调色，而不是通篇高饱和糖果色？
+
+    '
+  fail_hint: 把「鲜艳高饱和撞色」改成「低饱和环境底色,仅主体饱和度点名,统一电影调色」。
+  tag: 画风域/cg_3dcg
+- id: vis_set_dressing
+  layer: L5
+  scope: 陈设
+  name: 陈设三层叙事
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:53「set dressing三层:剧情道具+**生活痕迹层**(用过的杯子/搭着的外套/下垂的电线)+杂物层(奇数、不对称、不许网格阵列)」
+  ask: '工业/生活化场景的 set dressing 是否分成剧情道具、生活痕迹层与杂物层三层，且杂物层按原文写奇数、不对称、不排网格阵列？
+
+    '
+  fail_hint: 把整齐对称的道具阵列改成「生活痕迹陈设,不完美摆放」，按剧情道具+生活痕迹+杂物三层补。
+  tag: 画风域/cg_3dcg
+- id: vis_scale_reference
+  layer: L5
+  scope: 空间
+  name: 巨物尺寸参照
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:54「大场景必放已知尺寸参照(人/门/飞鸟/车辆),重复元素随距离衰减」
+  ask: '宏大场景里是否放了已知尺寸的参照物（人、门、飞鸟、车辆之一），并让重复元素随距离衰减（原文未要求同时变小变密）？
+
+    '
+  fail_hint: 在巨物旁加「人/门/车辆作为比例参照」，把等大等距的重复元素改成随距离衰减。
+  tag: 画风域/cg_3dcg
+- id: vis_imperfect_alignment
+  layer: L5
+  scope: 陈设
+  name: 不完美对齐
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:55「没有绝对的横平竖直:"线缆自然下垂、地砖微错缝、书本歪斜堆放、旗帜有褶皱"」
+  ask: '工业质感场景里是否避开了绝对横平竖直（线缆自然下垂、地砖微错缝、书本歪斜堆放、旗帜有褶皱，任一项即可）？
+
+    '
+  fail_hint: 把「整齐平行、绝对对称」改成「线缆自然下垂、地砖微错缝、书本歪斜堆放、旗帜有褶皱」。
+  tag: 画风域/cg_3dcg
+- id: vis_eye_life
+  layer: L5
+  scope: 人物
+  name: 眼部生命感
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:75「眼球湿润高光+下眼睑微肿+眨眼不规律(等距眨眼=机器人)」
+  ask: 'C-1 人脸特写的眼睛是否写了湿润高光、下眼睑微肿与不规律眨眼，而不是等间隔的机械眨眼？
+
+    '
+  fail_hint: 把「睁眼凝视、规律眨眼」改成「眼球湿润高光,下眼睑微肿,眨眼不规律」。
+  tag: 画风域/cg_3dcg
+- id: vis_micro_expression
+  layer: L5
+  scope: 人物
+  name: 微表情联动
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:76「说话时眉/眼周联动;静止时也有微幅呼吸起伏」
+  ask: 'C-1 人脸特写里，说话镜是否写眉与眼周联动、静止镜是否写微幅呼吸起伏，而不是只有嘴部在动？
+
+    '
+  fail_hint: 把「开口说话」改成「说话时眉/眼周联动,静止时微幅呼吸起伏」。
+  tag: 画风域/cg_3dcg
+- id: vis_light_ratio
+  layer: L5
+  scope: 光
+  name: 光比与暗部压黑
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:67「强制按10光影圣经光比表加对比(动作4:1起,黑夜8:1起),暗部敢黑」
+  ask: '动作场是否写 4:1 起、黑夜是否写 8:1 起的光比，并让暗部敢黑，而不是全局均匀照明把暗部提亮？
+
+    '
+  fail_hint: 把「均匀柔光无阴影」改成「动作场 4:1、黑夜 8:1，暗部敢黑」。
+  tag: 画风域/cg_3dcg
+- id: cam_body_inertia
+  layer: L4
+  scope: 机位
+  name: 虚拟机身惯性
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:65「给虚拟摄影机指定一台"假想真机"(肩扛/斯坦尼康/机械臂/无人机),全场用它的物理惯性」
+  ask: '全片是否指定一台假想真机（肩扛/斯坦尼康/机械臂/无人机），并让运镜带上该机身的物理惯性（手持镜才有微晃）？
+
+    '
+  fail_hint: 在运镜描述里加「肩扛手持微晃」或「斯坦尼康滑移」，把无重量的匀速平移改成带惯性的运动。
+  tag: 画风域/cg_3dcg
+- id: voice_low_freq_weight
+  layer: L3
+  scope: 音效
+  name: 低频压画面重量
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:93「C域画面易"轻",音效设计加低频占比压重量」
+  ask: 'C 域做了音效设计的镜，声音是否写明提高低频占比来压住画面的轻飘感（无音效、无设计需求的单镜不要求）？
+
+    '
+  fail_hint: 把「环境音加动作音」改成再加「低频/次低频垫底压重量」。
+  tag: 画风域/cg_3dcg
+- id: wri_negative_fake
+  layer: L6
+  scope: 负面词
+  name: 去假负面词包
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:58「全图泛光, 光晕滥用, 出厂全新材质, 无接触阴影悬浮感, 均匀反光,
+    糖果色高饱和, 网格阵列式陈设, 绝对对称摆放, 空气真空感」
+  ask: '负面词里是否包含全图泛光、光晕滥用、出厂全新材质、无接触阴影悬浮感、均匀反光、糖果色高饱和、网格阵列式陈设、绝对对称摆放、空气真空感这九项？
+
+    '
+  fail_hint: 把负面词表补齐为这九项 C 域去假词，并保留原有通用负面词。
+  tag: 画风域/cg_3dcg
+- id: wri_negative_c_domain
+  layer: L6
+  scope: 负面词
+  name: C域过场感负面词
+  source: skills/cinema-director/references/24_3DCG美学_渲染质感与虚拟摄影.md:94「游戏过场动画感, 恐怖谷面部, 均匀无方向的全局照明, 廉价手游渲染,
+    人物滑步, 布娃娃物理」
+  ask: '负面词里是否包含游戏过场动画感、恐怖谷面部、均匀无方向的全局照明、廉价手游渲染、人物滑步、布娃娃物理这六项？
+
+    '
+  fail_hint: 在负面词表追加「游戏过场动画感, 恐怖谷面部, 均匀无方向的全局照明, 廉价手游渲染, 人物滑步, 布娃娃物理」。
+  tag: 画风域/cg_3dcg

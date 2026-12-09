@@ -2,4 +2,135 @@ unit: realistic
 axis: 画风域
 条件: realistic
 layer: 条件
-items: []
+items:
+- id: style_color_physics
+  layer: L5
+  scope: 风格
+  name: 色调落到光色物理
+  source: skills/ksrsdv7/SKILL.md:56「② 色调：主色调——具体光色物理（光区/反光/交界线）」
+  ask: '色调段是否写出主色调对应的光区、反光与明暗交界线，而不只写颜色名？
+
+    '
+  fail_hint: '把“冷蓝色调”改成“窗光在左脸形成冷蓝光区，桌面反光偏青，鼻梁右侧一道暖暗交界线”。
+
+    '
+  tag: 画风域/realistic
+- id: style_live_action_lock
+  layer: L5
+  scope: 风格
+  name: 电影质感锁定句
+  source: skills/ksrsdv7/SKILL.md:58「④ 电影质感锁定：Live action, not animation, not CGI, not game engine. Physical
+    camera, anamorphic lens, shallow depth of field, 180-degree shutter angle, 24fps cinematic motion
+    blur」
+  ask: 'STYLE LOCK 是否逐字包含 Live action, not animation, not CGI, not game engine，并写出物理摄影机、变形宽银幕、浅景深、180度快门、24fps运动模糊？
+
+    '
+  fail_hint: '补成“Live action, not animation, not CGI, not game engine. Physical camera, anamorphic lens,
+    shallow depth of field, 180-degree shutter angle, 24fps cinematic motion blur”。
+
+    '
+  tag: 画风域/realistic
+- id: vis_practical_light_list
+  layer: L5
+  scope: 可见
+  name: 光源清单与无额外补光
+  source: skills/ksrsdv7/SKILL.md:59「⑤ 物理照明锁定：Practical Light only——光源清单（主光/底光/线光·无额外补光）」
+  ask: '物理照明段是否列出主光、底光、线光等场景内可见光源清单，并声明无额外补光？
+
+    '
+  fail_hint: '把“打光好看”改成“主光等于桌上油灯，底光等于灶膛余烬，线光等于门缝月光，无额外补光”。
+
+    '
+  tag: 画风域/realistic
+- id: vis_light_authority_six
+  layer: L5
+  scope: 可见
+  name: 光源权威块六句式
+  source: skills/ksrsdv7/SKILL.md:135「**光源权威法（风格外包·胜诉配置原样复制，不猜哪句起效）**：场景参考强时，影调/亮度/色彩/明暗比例权威全部让渡场景参考图。⑤物理照明=**光源权威块**，六句式逐句进文：」
+  ask: '场景参考强时，⑤物理照明是否逐句写入六句光源权威：光只来自场景参考、按参考影调亮度色彩明暗比例执行、人物光只是参考光落点、无白光顶光冷白光棚拍光及人物专属光、发光道具不产生额外照明、画面亮度不高于参考？
+
+    '
+  fail_hint: '把⑤段补成六句光源权威块，删掉人物专属光和补光描述。
+
+    '
+  tag: 画风域/realistic
+- id: wri_light_silence
+  layer: L6
+  scope: 写法
+  name: 正文光沉默律
+  source: skills/ksrsdv7/SKILL.md:142「**正文光沉默律**：权威块之外，镜头正文零光描述——发光物只写事件（点燃/吹灭/还在烧/还在晃），禁「照亮/打亮/漫过来/映亮/洒在脸上」类照明动词；环境光的呈现全部交给参考图本身（实测胜出版
+    7 镜正文零光词）。」
+  ask: '光源权威块之外，镜头正文是否零照明动词（照亮、打亮、漫过来、映亮、洒在脸上），发光物只写点燃、吹灭、还在烧、还在晃等事件？
+
+    '
+  fail_hint: '把“烛光照亮她的脸”改成“烛火还在烧，火苗晃了一下”。
+
+    '
+  tag: 画风域/realistic
+- id: tail_brightness_anchor
+  layer: L4
+  scope: 尾镜
+  name: 末镜亮度锚
+  source: skills/ksrsdv7/SKILL.md:143「**尾镜亮度锚**：末镜写「画面亮度保持[参考]的暗度，不再变暗」——防结尾压黑或提亮。」
+  ask: '末镜是否写有画面亮度保持参考暗度、不再变暗的亮度锚？
+
+    '
+  fail_hint: '在末镜末尾补“画面亮度保持场景参考的暗度，不再变暗”。
+
+    '
+  tag: 画风域/realistic
+- id: vis_practical_light_landing
+  layer: L5
+  name: 入画实用光须有照明落点
+  source: skills/cinema-director/references/美学基础库/04_光影体系.md:170「光源须真实参与照明,不只是背景亮点;可作画面唯一光源」
+  ask: 写实实拍稿在没有强场景参考接管照明、且把一件入画发光物明确用作实用照明时，稿面是否写出该光源实际照到的主体或场景部位，而不只是写光源自身发亮？仅作发光布景、不承担照明的物件不触发。
+  fail_hint: 在物理照明描述中把该发光物接到一个可见的受光部位，例如吧台上的台灯在桌面照出一块暖光；若本意只是让灯具自身可见，将其写成发光布景，不标成场内照明。
+  tag: 画风域/realistic
+- id: vis_a_motivated_light
+  layer: L5
+  scope: 光影
+  name: A写实域每束光须有源
+  source: skills/cinema-director/references/21_渲染域总开关_写实×动漫×3DCG.md:42「动机光——每束光说得出来源」
+  ask: '若为A写实域，提示词里的每一束光是否都能指出物理来源（动机光），不存在无源光？
+
+    '
+  fail_hint: '把无源光改成有源光，如把凭空补光改为 practical light source（窗、灯、火）。
+
+    '
+  tag: 画风域/realistic
+- id: vis_a_physical_texture
+  layer: L5
+  scope: 质感
+  name: A写实域须有真实皮肤与光衰减
+  source: skills/cinema-director/references/21_渲染域总开关_写实×动漫×3DCG.md:19「皮肤有毛孔颗粒、光有衰减、景深由光圈决定」
+  ask: '若为A写实域，提示词是否要求真实皮肤肌理（毛孔颗粒）、光衰减与光圈决定的景深，而非平光无衰减的塑料感？
+
+    '
+  fail_hint: '把平光塑料皮肤改为有毛孔肌理+自然光衰减+光圈景深的写实描述。
+
+    '
+  tag: 画风域/realistic
+- id: vis_a_newtonian
+  layer: L5
+  scope: 物理
+  name: A写实域运动须符合牛顿力学
+  source: skills/cinema-director/references/21_渲染域总开关_写实×动漫×3DCG.md:54「牛顿力学,违反即穿帮(吊威亚飘浮感=负面词)」
+  ask: '若为A写实域，角色与物体的运动是否符合牛顿力学、没有吊威亚式的飘浮感？
+
+    '
+  fail_hint: '把违反重力的飘浮动作改成受重力约束的运动，如把滞空改为跳跃后自然下坠。
+
+    '
+  tag: 画风域/realistic
+- id: vis_livecg_obey_a
+  layer: L5
+  scope: 混合域
+  name: 真人CG奇观服从A域动机光
+  source: skills/cinema-director/references/21_渲染域总开关_写实×动漫×3DCG.md:30「CG元素必须服从A域动机光(光源/衰减与实拍一致),否则=贴纸」
+  ask: '若为写实剧里的真人+CG奇观，CG元素的光源与衰减是否与实拍一致、服从A域动机光？
+
+    '
+  fail_hint: '把与实拍脱节的CG光改成跟实拍同源同衰减，如让法术光在演员脸上留下一致方向的高光。
+
+    '
+  tag: 画风域/realistic

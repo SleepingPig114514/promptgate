@@ -2,4 +2,182 @@ unit: cel_2d
 axis: 画风域
 条件: cel_2d
 layer: 条件
-items: []
+items:
+- id: vis_face_shadow_three_shapes
+  layer: L5
+  scope: 面部阴影
+  name: 脸上阴影只许三种形状
+  source: skills/cinema-director/references/23_动漫美学_赛璐璐光影与作画法则.md:17「脸上阴影只许三种形状(颧骨斜切/刘海投影/颈下三角),不许乱爬」
+  ask: '提示词里脸上的阴影是否只落在颧骨斜切、刘海投影、颈下三角这三种形状之内，没有出现其他形状乱爬？
+
+    '
+  fail_hint: 把脸上乱爬的阴影改成颧骨斜切、刘海投影或颈下三角三者之一。
+  tag: 画风域/cel_2d
+- id: vis_highlight_shape_one
+  layer: L5
+  scope: 高光
+  name: 高光形状须选定一种且不混用
+  source: skills/cinema-director/references/23_动漫美学_赛璐璐光影与作画法则.md:18「高光形状全剧统一(圆点/十字/条状选一)」
+  ask: '提示词是否把高光形状明确为圆点、十字、条状中的一种，且本镜没有混用多种形状？
+
+    '
+  fail_hint: 把混用的高光形状改成圆点、十字、条状中选定的那一种。
+  tag: 画风域/cel_2d
+- id: vis_bg_character_value_gap
+  layer: L5
+  scope: 明度分离
+  name: 人物与背景明度差至少一阶
+  source: skills/cinema-director/references/23_动漫美学_赛璐璐光影与作画法则.md:19「人物与背景明度差≥1阶」
+  ask: '提示词是否写明人物与背景的明度差≥1 阶，避免人物沉进背景？
+
+    '
+  fail_hint: 把人物与背景同明度改成「人物与背景明度差≥1阶」。
+  tag: 画风域/cel_2d
+- id: vis_photo_layer_max_two
+  layer: L5
+  scope: 摄影层
+  name: 摄影层效果每场不超过两种
+  source: skills/cinema-director/references/23_动漫美学_赛璐璐光影与作画法则.md:20「过度摄影=糊,每场选≤2种」
+  ask: '提示词里每场的摄影层效果（逆光光晕、色差、颗粒、径向模糊等）是否不超过 2 种？
+
+    '
+  fail_hint: 把堆叠的摄影层效果删到「每场≤2种」。
+  tag: 画风域/cel_2d
+- id: vis_bg_painted_separate
+  layer: L5
+  scope: 背景美学
+  name: 人物赛璐璐与背景绘画分两套美学
+  source: skills/cinema-director/references/23_动漫美学_赛璐璐光影与作画法则.md:19「一部番两套美学:人物赛璐璐+背景绘画(水彩/厚涂/写实)」
+  ask: '提示词是否写明人物为赛璐璐、背景为绘画（水彩/厚涂/写实）这两套美学，而不是人物与背景同一质感？
+
+    '
+  fail_hint: 把人物与背景同质感改成「人物赛璐璐+背景水彩/厚涂/写实」。
+  tag: 画风域/cel_2d
+- id: cam_orbit_limit
+  layer: L5
+  scope: 环绕
+  name: 环绕只做慢速半圈内
+  source: skills/cinema-director/references/27_2D动漫导演动态演出库_v1.0.md:41「| ★★★☆☆ | 环绕orbit | 背景旋转+主体转身 |
+    🟡中(易崩脸) | `slow orbit around subject`(限慢+半圈内) |」
+  ask: '若使用环绕orbit，是否限定为慢速且不超过半圈，而不是快速整圈环绕？
+
+    '
+  fail_hint: '把快速整圈环绕改成slow orbit，并把幅度压到半圈以内。
+
+    '
+  tag: 画风域/cel_2d
+- id: cam_dolly_substitute
+  layer: L5
+  scope: 变焦
+  name: 眩晕变焦用背景畸变替代
+  source: skills/cinema-director/references/27_2D动漫导演动态演出库_v1.0.md:65「| Dolly zoom眩晕 | 震惊/顿悟/恐惧 | ❌别写真dolly
+    zoom→改:`face stays fixed, background stretching/warping inward, radial distortion, vertigo` | AI算不明白真变焦,锁主体+畸变背景替代
+    |」
+  ask: '若需要表现震惊、顿悟或恐惧的变焦眩晕，是否避免真dolly zoom，改为面部保持固定、背景向内拉伸或径向畸变？
+
+    '
+  fail_hint: '把真dolly zoom改成面部固定、背景径向拉伸或内缩的畸变效果。
+
+    '
+  tag: 画风域/cel_2d
+- id: vis_shadow_step_count
+  layer: L5
+  scope: 阴影阶数
+  name: 明确写出阴影阶数为二值或三值
+  source: skills/cinema-director/references/23_动漫美学_赛璐璐光影与作画法则.md:17「**二值阴影**(一阶)=TV番标准;**三值**(二阶)=剧场版质感」
+  ask: 提示词是否明确本片的阴影阶数（二值一阶＝TV 番，或三值二阶＝剧场版），而不是只写「有阴影」？
+  fail_hint: 把未写阶数的「有阴影」改成「二值阴影(一阶)」或「三值阴影(二阶)」。
+  tag: 画风域/cel_2d
+- id: act_catchlight_life
+  layer: L2
+  scope: 眼神光
+  name: 眼神光随黑化绝望状态消失
+  source: skills/cinema-director/references/23_动漫美学_赛璐璐光影与作画法则.md:18「眼神光=生命值(消失=黑化/绝望)」
+  ask: 黑化/绝望的镜是否写明眼神光消失（原文以眼神光为生命值指示）？
+  fail_hint: 把黑化/绝望镜的眼神光去掉；其余状态是否保留眼神光不作判据（原文未要求）。
+  tag: 画风域/cel_2d
+- id: cut_hold_frame_not_slowmo
+  layer: L4
+  scope: 升格
+  name: 升格用定格加光效而非慢动作
+  source: skills/cinema-director/references/23_动漫美学_赛璐璐光影与作画法则.md:28「不是慢动作,是**止め絵(定格)+光效拉丝+帧率降至一拍三**——画面近乎静止、只有光和粒子在动」
+  ask: 用升格处理情绪顶点的镜头，是否写成止め絵定格+光效拉丝+帧率降至一拍三，而不是慢动作？
+  fail_hint: 把「慢动作」改成「定格画面+光效拉丝+一拍三，只有光和粒子在动」。
+  tag: 画风域/cel_2d
+- id: cut_frame_rate_by_shot
+  layer: L4
+  scope: 帧率
+  name: 日常一拍三动作一拍二
+  source: skills/cinema-director/references/23_动漫美学_赛璐璐光影与作画法则.md:44「一拍三=日常,一拍二=动作,**一拍一(24fps)只留给最炸的1-2秒**」
+  ask: 提示词的帧率节奏是否按段落写明（日常段一拍三、动作段一拍二、最炸的高潮段才用一拍一），而不是全片一档？
+  fail_hint: 把全程一档改成「日常一拍三、动作一拍二、最炸高潮段一拍一」，不写具体秒数。
+  tag: 画风域/cel_2d
+- id: cut_smear_fast_action
+  layer: L4
+  scope: 高速动作
+  name: 高速动作须写 smear 拖影
+  source: skills/cinema-director/references/23_动漫美学_赛璐璐光影与作画法则.md:46「高速物体画成拖长变形的一张」
+  ask: 在挥拳、甩头、兵器横扫这三类动作上，是否写明 smear 拖影（把高速物体画成拖长变形的一张）？
+  fail_hint: 把高速动作的静止或模糊改成「motion smear, stretched inbetween」。
+  tag: 画风域/cel_2d
+- id: cut_impact_frame
+  layer: L4
+  scope: 打戏
+  name: 命中瞬间写冲击格
+  source: skills/cinema-director/references/23_动漫美学_赛璐璐光影与作画法则.md:47「命中瞬间1-2帧黑白/反色插画」
+  ask: 在按锤帧处理打击感的命中镜上，是否写明 1-2 帧黑白或反色的冲击格？
+  fail_hint: 把命中瞬间的普通帧改成 1-2 帧黑白或反色冲击格「black-and-white impact frame」。
+  tag: 画风域/cel_2d
+- id: cut_speed_lines
+  layer: L4
+  scope: 速度线
+  name: 冲刺坠落必杀写速度线背景
+  source: skills/cinema-director/references/23_动漫美学_赛璐璐光影与作画法则.md:48「背景抽象成放射线或流线」
+  ask: 在冲刺、坠落、必杀技段，若背景被抽象化，是否写成放射线或流线的速度线背景？
+  fail_hint: 把冲刺、坠落、必杀段被抽象化的背景改成速度线背景「speed lines, radial motion background」。
+  tag: 画风域/cel_2d
+- id: comp_idphoto_break_two
+  layer: L5
+  scope: 构图
+  name: 证件照三连至少破两项
+  source: skills/cinema-director/references/27_2D动漫导演动态演出库_v1.0.md:18「□ 3. 相机在人眼高度+地平线水平+人物居中吗?——中三条=证件照,至少破坏两条」
+  ask: 当镜头以人物全身或半身为主体、且「人眼高度/地平线水平/人物居中」三项都可在画面里数出来时，是否至少打破其中两项？
+  fail_hint: '把平视+水平地平线+居中的组合改成至少两项被打破，例如轻仰角加人物偏三分线。
+
+    '
+  tag: 画风域/cel_2d
+- id: vis_smear_stylized
+  layer: L6
+  scope: 拖影
+  name: 拖影写成手绘smear
+  source: skills/cinema-director/references/27_2D动漫导演动态演出库_v1.0.md:192「⚠️禁写`realistic motion blur / photographic`(会跑成3D),写`hand-drawn
+    smear, stylized`。」
+  ask: 在 A2 手绘 smear 语境里（稿面已写拖影/smear），是否写成 hand-drawn smear/stylized，而没有写 realistic motion blur 或 photographic？
+  fail_hint: '把realistic motion blur/photographic改成hand-drawn smear, stylized。
+
+    '
+  tag: 画风域/cel_2d
+- id: vis_shadow_hue_shift
+  layer: L5
+  scope: 阴影色
+  name: 阴影色须色相偏移不得加黑
+  source: skills/cinema-director/references/23_动漫美学_赛璐璐光影与作画法则.md:17「阴影色**不是固有色加黑**,是偏移色相(皮肤阴影偏红紫,白衣阴影偏蓝)」
+  ask: '提示词里的阴影色是否按色相偏移来写（皮肤阴影偏红紫、白衣阴影偏蓝），而不是把固有色直接加黑当阴影？
+
+    '
+  fail_hint: '把「阴影=固有色加黑」改成「皮肤阴影偏红紫、白衣阴影偏蓝」的色相偏移写法。
+
+    '
+  tag: 画风域/cel_2d
+- id: vis_shot_alive
+  layer: L5
+  scope: 动态
+  name: 镜头必须有活着的动态来源
+  source: skills/cinema-director/references/27_2D动漫导演动态演出库_v1.0.md:16「□ 1. 这颗镜头的"镜头"活着吗?——有没有镜头呼吸/背景动/视差?还是死贴图?」
+  ask: '该镜头是否至少有一种让画面不成为死贴图的动态来源（镜头呼吸、背景运动、多层视差，或止め絵中仅光效/粒子/发丝/披风在动）？
+
+    '
+  fail_hint: '把完全静止的死贴图改成至少加入镜头呼吸、背景流动或多层视差中的一项；若是止め絵，则只让光效/粒子/发丝/披风动。
+
+    '
+  tag: 画风域/cel_2d

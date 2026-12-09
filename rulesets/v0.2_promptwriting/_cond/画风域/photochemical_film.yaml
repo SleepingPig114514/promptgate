@@ -1,0 +1,13 @@
+unit: photochemical_film
+axis: 画风域
+条件: photochemical_film
+layer: 条件
+items:
+- id: vis_photochemical_grain_motion
+  layer: L5
+  name: 化学胶片颗粒逐帧浮动
+  source: skills/cinema-director/references/美学基础库/05_质感媒介库.md:16「胶片(Photochemical Film)」 ＋ skills/cinema-director/references/美学基础库/05_质感媒介库.md:17「有机颗粒(暗部粗亮部细,逐帧浮动)」
+    ＋ skills/cinema-director/references/美学基础库/05_质感媒介库.md:20「假颗粒(均匀贴层)」 ＋ skills/cinema-director/references/美学基础库/05_质感媒介库.md:23「颗粒是叠加层、halation后期加、可逐帧一致」
+  ask: 视频正文明确选择化学胶片观感并写到胶片颗粒时，是否将颗粒写成逐帧浮动的有机纹理，而非固定均匀地覆在画面上的贴层？数码做旧、普通数码摄影、静帧不适用。
+  fail_hint: 将固定不变或只写了名字的胶片颗粒改成可见的帧间变化，例如「细小不规则的胶片颗粒在相邻帧间轻微浮动」；不增写漏光、划痕等别的做旧效果。
+  tag: 画风域/photochemical_film
