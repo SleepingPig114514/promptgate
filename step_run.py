@@ -357,6 +357,101 @@ def ensure_intake(path, no_source=False):
     return 0
 
 
+def ensure_tags(path, st, tags_off=False):
+    """S1.5 标签闸（$0）：出一张表——哪些标签已自动勾上、哪些可选、哪些单选哪些多选——
+    并把参考通道（图片/音频/视频）有没有被识别到一并列出。没确认过不进 L0。
+
+    用户 2026-12-09 定的两条设计：
+      ① 让用户知道当前任务被判成了什么、凭什么（声明 or 正文哪句话）；
+      ② 画风/题材这类是可选项，要摆给用户勾，不由 agent 替他定。
+        · 单选轴（画风域、平台）：只能落一个
+        · 多选轴（内容、题材、阶段）：可以多个同时开
+        · 结构：多选，但「单镜 / 多镜」互斥
+    确认方式：写「## 声明」表（推荐），或明确「就按推断的来」加 --tags-off。都没有 → exit 7。
+    """
+    if (st or {}).get("tags_ack"):
+        return 0
+    try:
+        import judge as _j
+        with open(path, encoding="utf-8") as _f:
+            raw = _f.read()
+        _idx = _j.cond_index()
+        tags, why, warns = _j.infer_tags(raw, _idx)
+        declared, _dw = _j.parse_declaration(raw, _idx)
+        _body = _j._prompt_body(raw)
+    except Exception as e:
+        print("【标签·读不到】%s（按「无标签」继续，只跑 always）" % e, flush=True)
+        return 0
+
+    lab = {"toon_shaded": "三渲二", "cel_2d": "赛璐璐二维", "cg_3dcg": "3D CG", "ink": "水墨/线稿",
+           "realistic": "写实实拍", "photochemical_film": "胶片质感", "has_dialogue": "有台词",
+           "fight_only": "打斗", "speed_check": "高速", "has_prop": "手持道具", "has_sfx": "特效",
+           "single_shot": "单镜", "has_cut": "多镜硬切", "continuation": "续段", "stitch": "拼接",
+           "h3": "H3 平台", "wuxia": "武侠", "daily": "日常", "horror": "恐怖",
+           "cyberpunk": "赛博朋克", "first_frame": "首帧图", "delivery": "交付态"}
+    mode = {"画风域": "单选", "平台": "单选", "结构": "多选(单镜/多镜互斥)",
+            "内容": "多选", "题材": "多选", "阶段": "多选"}
+    chosen = set(tags or [])
+
+    print("", flush=True)
+    print("【标签表】%s" % ("（本稿已写「## 声明」，下面按声明勾）" if declared else "（本稿没写「## 声明」，下面是正文推断）"), flush=True)
+    print("  %-6s %-24s %-5s %-7s %s" % ("轴", "选项", "条数", "状态", "凭什么"), flush=True)
+    print("  %s" % ("-" * 78), flush=True)
+    _seen = set()
+    for r in (_idx or []):
+        ax = r.get("axis") or "其他"
+        u = r.get("unit") or ""
+        if not ax and not u:
+            continue
+        _seen.add(u)
+        cnt = r.get("count") or 0
+        state = "✓ 已勾" if u in chosen else ("○ 可加" if cnt else "— 空")
+        print("  %-6s %-24s %-5d %-7s %s"
+              % ("%s·%s" % (ax, mode.get(ax, "多选")), "%s %s" % (u, lab.get(u, "")), cnt,
+                 state, (why or {}).get(u, "—") if u in chosen else "—"), flush=True)
+    if not tags:
+        print("  → 一条都没勾：只跑 always 253 条，标签类判据一条不跑", flush=True)
+    for w in (warns or []):
+        print("  ⚠ %s" % w, flush=True)
+
+    # 参考通道：这类「有没有被识别到」是用户直接关心的（图几号、音频几号、视频）
+    pics = sorted(set(re.findall(r"<Picture \d+>", _body)))
+    auds = sorted(set(re.findall(r"<Audio \d+>", _body)))
+    vids = sorted(set(re.findall(r"<Video \d+>", _body)))
+    _map = re.search(r"(?ms)^## 用图映射声明\s*$(.*?)(?=^## |\Z)", raw)
+    _maplines = [l.strip() for l in (_map.group(1).splitlines() if _map else []) if l.strip()]
+    print("", flush=True)
+    print("【参考通道】正文里出现的参考编号 + 映射声明里有没有对应行", flush=True)
+    print("  图片 %-22s 映射声明 %s" % ("、".join(pics) or "无",
+                                     ("%d 行" % len(_maplines)) if _maplines else "**缺**"), flush=True)
+    print("  音频 %-22s %s" % ("、".join(auds) or "无",
+                              "→ 有音色参考，映射声明需写明是哪个文件；check_guide 会查音色七项" if auds
+                              else "→ 无音频参考（纯画面）"), flush=True)
+    print("  视频 %-22s %s" % ("、".join(vids) or "无", ""), flush=True)
+
+    if declared:
+        st["tags_ack"] = "declared"
+        st["tags_judged"] = list(tags)
+        print("", flush=True)
+        print("  → 按「## 声明」跑。要改勾选：改那份表，再敲同一条命令。", flush=True)
+        return 0
+
+    if tags_off:
+        st["tags_ack"] = "inferred"
+        st["tags_judged"] = list(tags)
+        print("", flush=True)
+        print("  → 已按 --tags-off 记下：就按推断的来，不再追问。", flush=True)
+        return 0
+
+    print("", flush=True)
+    print("【要你定（没写「## 声明」，我不替你定）】", flush=True)
+    print("   ① 画风：上面勾的那个对不对？单选，要换就写进「## 声明」：", flush=True)
+    print("        | C1 | 画风 | 三渲二 |   （写实 / cel_2d / cg_3dcg / 三渲二 / 胶片）", flush=True)
+    print("   ② 内容与结构是多选，有就补行：| C2 | 打斗 | 是 |、| C3 | 续段 | 是 |、| C4 | 高速 | 是 |", flush=True)
+    print("   ③ 确认后敲同一条命令；若是「就按推断的来、不写声明」，加 --tags-off。", flush=True)
+    print("   【没确认过不进 L0】标签决定跑 253 还是最多 348 条，猜错了后面整层白跑。", flush=True)
+    return 7
+
 def _print_next_steps():
     print("  下一步：照「## 原始信息」A1–A4 填（缺的能问用户就问），再写正文六段块，然后敲同一条命令：", flush=True)
     print("    python step_run.py --file %s" % "<同一份稿>", flush=True)
@@ -684,6 +779,29 @@ def _selftest_gates():
             bad.append("解析闸：工具调用残片竟解析出判定")
     except Exception as e:
         bad.append("解析闸：异常 %s" % e)
+    # 6 标签闸：没写声明又没 --tags-off → 必须 exit 7；写声明 → 放行
+    try:
+        import tempfile as _tf
+        import contextlib as _cx
+        import io as _io2
+        _d = _tf.mkdtemp(prefix="taggate-")
+        _p = os.path.join(_d, "d.md")
+        _txt_plain = "## 正文\n\n```text\nsubject_definitions:\n<Subject 1> x\n```\n"
+        _txt_decl = ("## 声明\n\n| C1 | 画风 | 三渲二 |\n\n## 正文\n\n"
+                     "```text\nsubject_definitions:\n<Subject 1> x\n```\n")
+        with _cx.redirect_stdout(_io2.StringIO()):
+            with open(_p, "w", encoding="utf-8") as _f:
+                _f.write(_txt_plain)
+            _r1 = ensure_tags(_p, {})
+            with open(_p, "w", encoding="utf-8") as _f:
+                _f.write(_txt_decl)
+            _r2 = ensure_tags(_p, {})
+        if _r1 != 7:
+            bad.append("标签闸：没写声明竟放行（rc=%s），用户看不到被判成什么风格" % _r1)
+        if _r2 != 0:
+            bad.append("标签闸：写了声明反而被拦（rc=%s）" % _r2)
+    except Exception as e:
+        bad.append("标签闸：异常 %s" % e)
     if bad:
         for b in bad:
             print("【启动自检·失败】%s" % b)
@@ -728,6 +846,8 @@ def _append_report_evidence(stem, line):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--tags-off", action="store_true",
+                    help="明确表示：按正文推断的标签跑，不写「## 声明」，别再审我")
     ap.add_argument("--file", help="要跑的稿子；首次/换稿/重跑都靠它触发")
     ap.add_argument("--mode", default="packs", choices=["packs", "layers"],
                     help="packs=三包（默认）／layers=七层（同一份规则，换分组；单层微调用）")
@@ -1012,6 +1132,10 @@ def main():
         _rc_intake = ensure_intake(st["file"], a.no_source)
         if _rc_intake != 0:
             return _rc_intake
+        _rc_tags = ensure_tags(st["file"], st, getattr(a, "tags_off", False))
+        if _rc_tags != 0:
+            return _rc_tags
+        save_state(st)          # tags_ack / tags_judged 在这里统一落盘
 
     # 层序校验（每次调用都查，不只新任务）：状态里的层序也不许乱
     if _order_bad(st["layers"], a.allow_skip, CANON):

@@ -1687,9 +1687,25 @@ def regex_tags(raw):
         hits[label or m.group(0)] = m.group(0)
         return m.group(0)
 
-    t = _hit(r"cel-shaded|三渲二")
-    if t:
-        got["toon_shaded"] = t
+    # 画风是单选：按正文里先出现的那个画风词落一个标签（2026-12-09 扩词：原来只认
+    # cel-shaded / 三渲二，实测 "Real-time 3D toon-shaded game render" 一条都认不出，
+    # 于是三渲二稿只有加「## 声明」才命中 37 条条件判据）
+    _style_words = (
+        ("toon_shaded", r"cel-shaded|toon[- ]?shaded|re-?altime 3d toon|三渲二|卡通渲染"),
+        ("cel_2d", r"cel[- ]?2d|2d cel|赛璐璐|二维动画|flat 2d|2d anime"),
+        ("cg_3dcg", r"3d ?cg|full 3d|cgi|三维动画|影视级三维"),
+        ("realistic", r"photoreal|live[- ]action|realistic|实拍|写实"),
+        ("photochemical_film", r"film grain|35 ?mm film|photochemical|胶片质感"),
+        ("ink", r"ink wash|水墨|线稿风"),
+    )
+    _first = None
+    for _tag, _pat in _style_words:
+        m = re.search(_pat, body, re.I)
+        if m and (_first is None or m.start() < _first[1]):
+            _first = (_tag, m.start(), m.group(0))
+    if _first:
+        got[_first[0]] = _first[2]
+        hits[_first[2]] = _first[2]
     if re.search(r"<d>", body):
         hits["<d>"] = "<d>"
         got["has_dialogue"] = "<d>"
@@ -1717,7 +1733,9 @@ def infer_tags(raw, idx=None):
     """稿子 → (标签名单, {unit: 依据}, 警告)。声明优先；声明与正文不一致 → 告警并以声明为准。"""
     decl, decl_why = parse_declaration(raw, idx)
     reg, _hits = regex_tags(raw)
-    reg_style = reg.get("toon_shaded")
+    # 画风只认一个（单选）：正文检出哪个画风就取哪个，不再硬写 toon_shaded
+    _styles = ("toon_shaded", "cel_2d", "cg_3dcg", "realistic", "photochemical_film", "ink")
+    reg_style = next(((k, reg[k]) for k in _styles if reg.get(k)), None)
     final, warns = {}, []
 
     def _code(k):
@@ -1726,11 +1744,11 @@ def infer_tags(raw, idx=None):
     # 画风：声明给了就只认声明（一个标签），否则用正则检出的三渲二
     if decl.get("style"):
         final[decl["style"]] = "声明 " + decl_why.get("style", "")
-        if reg_style and decl["style"] != "toon_shaded":
-            warns.append("[声明不一致] 画风：声明=%s（%s），正文检出 %s→toon_shaded（以声明为准）"
-                         % (decl["style"], decl_why.get("style", ""), reg_style))
+        if reg_style and decl["style"] != reg_style[0]:
+            warns.append("[声明不一致] 画风：声明=%s（%s），正文检出 %s→%s（以声明为准）"
+                         % (decl["style"], decl_why.get("style", ""), reg_style[1], reg_style[0]))
     elif reg_style:
-        final["toon_shaded"] = reg["toon_shaded"]
+        final[reg_style[0]] = reg_style[1]
 
     for tag, _kws in _DECL_BOOLS:
         r_hit = reg.get(tag)
