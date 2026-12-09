@@ -357,17 +357,28 @@ def ensure_intake(path, no_source=False):
     return 0
 
 
+def _dw(s):
+    """显示宽度（中文算 2），表格对齐用。"""
+    import unicodedata
+    return sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1 for ch in str(s))
+
+
+def _pad(s, w):
+    s = str(s)
+    return s + " " * max(0, w - _dw(s))
+
+
 def ensure_tags(path, st, tags_off=False):
-    """S1.5 标签闸（$0）：出一张表——哪些标签已自动勾上、哪些可选、哪些单选哪些多选——
+    """S1.5 标签闸（$0）：出一张表——每轴一行、每个选项一列，标出已勾/可加/空，
     并把参考通道（图片/音频/视频）有没有被识别到一并列出。没确认过不进 L0。
 
-    用户 2026-12-09 定的两条设计：
+    用户 2026-12-09 定的设计：
       ① 让用户知道当前任务被判成了什么、凭什么（声明 or 正文哪句话）；
-      ② 画风/题材这类是可选项，要摆给用户勾，不由 agent 替他定。
-        · 单选轴（画风域、平台）：只能落一个
-        · 多选轴（内容、题材、阶段）：可以多个同时开
-        · 结构：多选，但「单镜 / 多镜」互斥
-    确认方式：写「## 声明」表（推荐），或明确「就按推断的来」加 --tags-off。都没有 → exit 7。
+      ② 画风/题材这类是可选项，要摆给用户勾，不由 agent 替他定；
+      ③ 表按「轴」一行（不是一个选项一行），单选/多选合成一格用前缀标；
+         表下一行图例说明 ✓ / ○ / — 三个符号。
+    单选轴：画风域、平台；多选轴：内容、题材、阶段；结构多选但单镜/多镜互斥。
+    确认方式：写「## 声明」（推荐），或明确「就按推断的来」加 --tags-off。都没有 → exit 7。
     """
     if (st or {}).get("tags_ack"):
         return 0
@@ -377,57 +388,71 @@ def ensure_tags(path, st, tags_off=False):
             raw = _f.read()
         _idx = _j.cond_index()
         tags, why, warns = _j.infer_tags(raw, _idx)
-        declared, _dw = _j.parse_declaration(raw, _idx)
+        declared, _dw2 = _j.parse_declaration(raw, _idx)
         _body = _j._prompt_body(raw)
     except Exception as e:
         print("【标签·读不到】%s（按「无标签」继续，只跑 always）" % e, flush=True)
         return 0
 
-    lab = {"toon_shaded": "三渲二", "cel_2d": "赛璐璐二维", "cg_3dcg": "3D CG", "ink": "水墨/线稿",
-           "realistic": "写实实拍", "photochemical_film": "胶片质感", "has_dialogue": "有台词",
-           "fight_only": "打斗", "speed_check": "高速", "has_prop": "手持道具", "has_sfx": "特效",
-           "single_shot": "单镜", "has_cut": "多镜硬切", "continuation": "续段", "stitch": "拼接",
-           "h3": "H3 平台", "wuxia": "武侠", "daily": "日常", "horror": "恐怖",
-           "cyberpunk": "赛博朋克", "first_frame": "首帧图", "delivery": "交付态"}
-    mode = {"画风域": "单选", "平台": "单选", "结构": "多选(单镜/多镜互斥)",
+    lab = {"toon_shaded": "三渲二", "cel_2d": "赛璐璐", "cg_3dcg": "3DCG", "ink": "水墨",
+           "realistic": "写实", "photochemical_film": "胶片", "has_dialogue": "有台词",
+           "fight_only": "打斗", "speed_check": "高速", "has_prop": "道具", "has_sfx": "特效",
+           "single_shot": "单镜", "has_cut": "多镜", "continuation": "续段", "stitch": "拼接",
+           "h3": "H3", "wuxia": "武侠", "daily": "日常", "horror": "恐怖",
+           "cyberpunk": "赛博朋克", "first_frame": "首帧", "delivery": "交付"}
+    mode = {"画风域": "单选", "平台": "单选", "结构": "多选·互斥",
             "内容": "多选", "题材": "多选", "阶段": "多选"}
     chosen = set(tags or [])
 
     print("", flush=True)
-    print("【标签表】%s" % ("（本稿已写「## 声明」，下面按声明勾）" if declared else "（本稿没写「## 声明」，下面是正文推断）"), flush=True)
-    print("  %-6s %-24s %-5s %-7s %s" % ("轴", "选项", "条数", "状态", "凭什么"), flush=True)
-    print("  %s" % ("-" * 78), flush=True)
-    _seen = set()
+    print("【标签表】%s" % ("本稿写了「## 声明」，下表按声明勾" if declared else "本稿没写「## 声明」，下表是正文推断"), flush=True)
+    print("图例：✓ 已勾（会加载，后面的数是它多带的判据条数） ｜ ○ 可加（可选，勾上才加载） ｜ — 空（0 条判据，勾了也不跑） ｜ 结构轴的「互斥」= 单镜与多镜只能择一",
+          flush=True)
+    print("", flush=True)
+
+    axes = []
     for r in (_idx or []):
         ax = r.get("axis") or "其他"
-        u = r.get("unit") or ""
-        if not ax and not u:
-            continue
-        _seen.add(u)
-        cnt = r.get("count") or 0
-        state = "✓ 已勾" if u in chosen else ("○ 可加" if cnt else "— 空")
-        print("  %-6s %-24s %-5d %-7s %s"
-              % ("%s·%s" % (ax, mode.get(ax, "多选")), "%s %s" % (u, lab.get(u, "")), cnt,
-                 state, (why or {}).get(u, "—") if u in chosen else "—"), flush=True)
-    if not tags:
-        print("  → 一条都没勾：只跑 always 253 条，标签类判据一条不跑", flush=True)
-    for w in (warns or []):
-        print("  ⚠ %s" % w, flush=True)
+        if ax not in axes:
+            axes.append(ax)
+    cell_w = 15
+    head = [_pad("轴·方式", 20)]
+    for i in range(6):
+        head.append(_pad("选项%d" % (i + 1), cell_w))
+    print("".join(head).rstrip(), flush=True)
+    print("-" * (20 + cell_w * 6), flush=True)
+    for ax in axes:
+        rows = [r for r in (_idx or []) if (r.get("axis") or "其他") == ax]
+        label = "%s[%s]" % (ax, mode.get(ax, "多选"))
+        line = [_pad(label, 20)]
+        for r in rows:
+            u = r.get("unit") or ""
+            cnt = r.get("count") or 0
+            mark = "✓" if u in chosen else ("○" if cnt else "—")
+            line.append(_pad("%s%s %d" % (mark, lab.get(u, u), cnt), cell_w))
+        print("".join(line).rstrip(), flush=True)
 
-    # 参考通道：这类「有没有被识别到」是用户直接关心的（图几号、音频几号、视频）
+    # 参考通道：用户直接关心「配音/参考有没有被识别到」
     pics = sorted(set(re.findall(r"<Picture \d+>", _body)))
     auds = sorted(set(re.findall(r"<Audio \d+>", _body)))
     vids = sorted(set(re.findall(r"<Video \d+>", _body)))
     _map = re.search(r"(?ms)^## 用图映射声明\s*$(.*?)(?=^## |\Z)", raw)
     _maplines = [l.strip() for l in (_map.group(1).splitlines() if _map else []) if l.strip()]
-    print("", flush=True)
-    print("【参考通道】正文里出现的参考编号 + 映射声明里有没有对应行", flush=True)
-    print("  图片 %-22s 映射声明 %s" % ("、".join(pics) or "无",
-                                     ("%d 行" % len(_maplines)) if _maplines else "**缺**"), flush=True)
-    print("  音频 %-22s %s" % ("、".join(auds) or "无",
-                              "→ 有音色参考，映射声明需写明是哪个文件；check_guide 会查音色七项" if auds
-                              else "→ 无音频参考（纯画面）"), flush=True)
-    print("  视频 %-22s %s" % ("、".join(vids) or "无", ""), flush=True)
+    _chans = []
+    _chans.append("图片 %s%s" % ("、".join(pics) if pics else "无",
+                                 ("（映射声明 %d 行）" % len(_maplines)) if _maplines else "（映射声明缺）"))
+    _chans.append("音频 %s" % ("、".join(auds) + "（音色参考）" if auds else "无"))
+    _chans.append("视频 %s" % ("、".join(vids) if vids else "无"))
+    print(_pad("参考通道[检出]", 20) + " ｜ ".join(_chans), flush=True)
+
+    if chosen:
+        _why = ["%s←%s" % (lab.get(u, u), (why or {}).get(u, "?")) for u in [r.get("unit") for r in (_idx or [])
+                                                                           if r.get("unit") in chosen]]
+        print(_pad("依据", 20) + " ｜ ".join(_why), flush=True)
+    for w in (warns or []):
+        print("  ⚠ %s" % w, flush=True)
+    if not chosen:
+        print(_pad("→ 一条未勾", 20) + "只跑 always 253 条，标签类判据一条不跑", flush=True)
 
     if declared:
         st["tags_ack"] = "declared"
@@ -445,9 +470,9 @@ def ensure_tags(path, st, tags_off=False):
 
     print("", flush=True)
     print("【要你定（没写「## 声明」，我不替你定）】", flush=True)
-    print("   ① 画风：上面勾的那个对不对？单选，要换就写进「## 声明」：", flush=True)
-    print("        | C1 | 画风 | 三渲二 |   （写实 / cel_2d / cg_3dcg / 三渲二 / 胶片）", flush=True)
-    print("   ② 内容与结构是多选，有就补行：| C2 | 打斗 | 是 |、| C3 | 续段 | 是 |、| C4 | 高速 | 是 |", flush=True)
+    print("   ① 画风（单选）：上面勾的那个对不对？要换就写进「## 声明」：", flush=True)
+    print("        | C1 | 画风 | 三渲二 |   （写实 / cel_2d / cg_3dcg / 三渲二 / 胶片 / 水墨）", flush=True)
+    print("   ② 内容与结构（多选）：有就补行 | C2 | 打斗 | 是 |、| C3 | 续段 | 是 |、| C4 | 高速 | 是 |", flush=True)
     print("   ③ 确认后敲同一条命令；若是「就按推断的来、不写声明」，加 --tags-off。", flush=True)
     print("   【没确认过不进 L0】标签决定跑 253 还是最多 348 条，猜错了后面整层白跑。", flush=True)
     return 7
