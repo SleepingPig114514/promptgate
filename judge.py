@@ -57,7 +57,7 @@ REPORTS_DIR = os.path.join(HERE, "reports")
 # ── 规则集（判定单元所在目录）：CLI --ruleset > 环境变量 PROMPTGATE_RULESET > 默认集 ──
 # 解析、glob、读文件都在 ruleset_loader：名/相对路径/绝对路径/`A+B` 叠加、includes、default 标记
 # 一个入口管到底。本文件只负责「按 spec 拿目录 → 按目录列单元 → 按名取一份单元」。
-DEFAULT_RULESET = "rulesets/v0.1_antidestroy"   # 默认集（相对 HERE 的路径；换集用 --ruleset）
+FALLBACK_RULESET = "rulesets/v0.1_antidestroy"   # 仅读不到 META 时兜底；真正默认集由 META 的 default: true 决定
 RULESETS_DIR = os.path.join(HERE, "rulesets")
 
 
@@ -2538,7 +2538,7 @@ def main():
     p.add_argument("--tags", default="",
                    help="条件标签：编号 1,6 / 轴-值 / 简名，可混写；none=只要主库；不传=按稿子自动推断；all 被拒")
     p.add_argument("--ruleset", default=None,
-                   help="规则集名/路径（如 rulesets/v0.1_antidestroy、v0.1_antidestroy 或绝对路径；默认 rulesets/v0.1_antidestroy，也可用 PROMPTGATE_RULESET）")
+                   help="规则集名/路径（如 rulesets/v0.2_promptwriting、v0.2_promptwriting 或绝对路径；默认取 META 里 default: true 的集，也可用 PROMPTGATE_RULESET）")
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("merge", help="统计结果与跨遍一致性")
@@ -2573,12 +2573,12 @@ def main():
     p.add_argument("--tags", default="",
                    help="条件标签：编号 1,6 / 轴-值 画风域/toon_shaded / 简名 toon_shaded；none=只要主库。本入口不读稿，不传=只列主库；all 被拒")
     p.add_argument("--ruleset", default=None,
-                   help="规则集名/路径（如 rulesets/v0.1_antidestroy、v0.1_antidestroy 或绝对路径；默认 rulesets/v0.1_antidestroy，也可用 PROMPTGATE_RULESET）")
+                   help="规则集名/路径（如 rulesets/v0.2_promptwriting、v0.2_promptwriting 或绝对路径；默认取 META 里 default: true 的集，也可用 PROMPTGATE_RULESET）")
     p.set_defaults(func=cmd_units)
 
     p = sub.add_parser("tags", help="列出 _cond/ 条件标签（固定编号/条数/主库数/全选合计）")
     p.add_argument("--ruleset", default=None,
-                   help="规则集名/路径（默认 rulesets/v0.1_antidestroy，也可用 PROMPTGATE_RULESET）")
+                   help="规则集名/路径（默认取 META 里 default: true 的集，也可用 PROMPTGATE_RULESET）")
     p.set_defaults(func=cmd_tags)
 
     p = sub.add_parser("plan", help="试算：按稿子推断条件标签，打印勾选清单与条数（不调模型）")
@@ -2606,7 +2606,7 @@ def main():
     p.add_argument("--tags", default="",
                    help="条件标签：编号 1,6 / 轴-值 / 简名，可混写；none=只要主库；不传=按稿子自动推断；all 被拒")
     p.add_argument("--ruleset", default=None,
-                   help="规则集名/路径（如 rulesets/v0.1_antidestroy、v0.1_antidestroy 或绝对路径；默认 rulesets/v0.1_antidestroy，也可用 PROMPTGATE_RULESET）")
+                   help="规则集名/路径（如 rulesets/v0.2_promptwriting、v0.2_promptwriting 或绝对路径；默认取 META 里 default: true 的集，也可用 PROMPTGATE_RULESET）")
     p.set_defaults(func=cmd_run_unit)
 
     p = sub.add_parser("merge-unit", help="汇总单元结果，列出不通过项")

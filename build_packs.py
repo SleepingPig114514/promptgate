@@ -3,7 +3,7 @@
 
 源：<规则集>/L*/*.yaml（保留，作为人改的母体）；产物：<规则集>/packs/{A,B,C}.yaml。
 规则集解析与文件读取都走 ruleset_loader（唯一实现，与 judge/pipeline/check_sources 同一套）；
-默认集 rulesets/v0.1_antidestroy，可换：--ruleset <名或路径> / PROMPTGATE_RULESET=<名或路径>。
+默认集取 META 里 default: true 的集，可换：--ruleset <名或路径> / PROMPTGATE_RULESET=<名或路径>。
 叠加（`A+B`）不支持生成：三包要落到某一个集目录里，叠加出来的包没有归属（分别生成即可）。
 
 漂移由 selfcheck 断言（packs 必须等于源重新生成的结果）。
@@ -24,7 +24,7 @@ PACKS = [
     ("C", "C 语法", "语法（写法＋分段）", ["L6", "L8"]),
 ]
 # ── 规则集解析：与 judge.py / pipeline.py 同一套（CLI > env > 默认集）──
-DEFAULT_RULESET = "rulesets/v0.1_antidestroy"   # 默认集（相对 ROOT 的路径；换集用 --ruleset）
+FALLBACK_RULESET = "rulesets/v0.1_antidestroy"   # 仅读不到 META 时兜底；真正默认集由 META 的 default: true 决定
 RULESETS_DIR = os.path.join(ROOT, "rulesets")
 
 LAST_COUNTS = {}        # 上一次 build() 每包生成条数（--dry-run 打印用，不回读 yaml）
@@ -151,7 +151,7 @@ def build(dry=False, ruleset=None, tags=None):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="按规则集重建三包（A/B/C）")
     ap.add_argument("--ruleset", default=None,
-                    help="规则集名/路径（如 rulesets/v0.1_antidestroy、v0.1_antidestroy 或绝对路径；默认 rulesets/v0.1_antidestroy，也可用 PROMPTGATE_RULESET）")
+                    help="规则集名/路径（如 rulesets/v0.2_promptwriting、v0.2_promptwriting 或绝对路径；默认取 META 里 default: true 的集，也可用 PROMPTGATE_RULESET）")
     ap.add_argument("--dry-run", dest="dry_run", action="store_true", help="只算不写盘")
     ap.add_argument("--tags", default="", help="并入 _cond/ 条件条：逗号分隔标签名，或 all（缺省不加载）")
     _a = ap.parse_args()

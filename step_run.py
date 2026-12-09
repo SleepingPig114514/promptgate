@@ -44,9 +44,27 @@ DEFAULT_LAYERS = "L0,A,B,C,L7"   # 三包：A 事实(空间+演出) / B 拍摄(�
 SEVEN_LAYERS = "L0,L1,L2,L4,L3,L5,L6,L7,L8"   # 分镜(L4)在配音(L3)之前
 CANON = [x.strip() for x in DEFAULT_LAYERS.split(",")]
 
-# ── 规则集：CLI --ruleset > 环境变量 PROMPTGATE_RULESET > 默认集 ──
+# ── 规则集：CLI --ruleset > 环境变量 PROMPTGATE_RULESET > META 里 default: true 的集 ──
 # 本脚本只负责「点名 + 记账 + 逐层注入」；真正的扫描在 judge/pipeline（两处同一套解析规则）。
-DEFAULT_RULESET = "rulesets/v0.1_antidestroy"   # 默认集（相对 HERE 的路径；换集用 --ruleset）
+FALLBACK_RULESET = "rulesets/v0.1_antidestroy"   # 只有读不到 META 时才用它
+
+
+def _meta_default_ruleset():
+    """默认集读 rulesets/*/META.yaml 的 default: true，与 ruleset_loader.default_set 同一口径。
+
+    写死集名会让「并入的判据永远不在默认路径跑」：新集已在 META 标了 default，
+    而本入口仍按旧常量走，报告照样出、条数照样好看。故这里必须是现读，不是常量。
+    """
+    try:
+        import ruleset_loader as _rl
+        rel = os.path.relpath(_rl.default_set(), HERE).replace("\\", "/")
+        return rel
+    except Exception:
+        return FALLBACK_RULESET
+
+
+DEFAULT_RULESET = _meta_default_ruleset()
+
 RULESETS_DIR = os.path.join(HERE, "rulesets")
 
 

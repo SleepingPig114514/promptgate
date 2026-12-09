@@ -358,7 +358,8 @@ for f, want in cases.items():
     check("标签 %s" % os.path.basename(f), got == want, "得到 %s" % (got or "无"))
 
 # 9 不再有单独跑包的路径
-r0 = subprocess.run([sys.executable, "step_run.py", "--file", "_zt/fight.md", "--sub", "武戏"],
+r0 = subprocess.run([sys.executable, "step_run.py", "--file", "_zt/fight.md", "--sub", "武戏",
+                     "--ruleset", "rulesets/v0.1_antidestroy"],   # 本项只验 --sub 被取消，钉住夹具所属集，不受默认集变更影响
                     capture_output=True, text=True, encoding="utf-8")
 check("--sub 已取消（exit 2 并说明）",
       r0.returncode == 2 and "已取消单独跑小层包" in (r0.stdout or ""),

@@ -32,7 +32,7 @@ import yaml
 import ruleset_loader as rl
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_RULESET = "rulesets/v0.1_antidestroy"
+FALLBACK_RULESET = "rulesets/v0.1_antidestroy"   # 仅读不到 META 时兜底
 
 # source 命中这些词 = 出处本来就不在技能里（用户准则 / 实测经验 / 明确写了无原文），
 # 本来就不该有行号 → 例外，不是缺陷，不进「补不上」。
@@ -109,8 +109,8 @@ def normalize_source(src, idx):
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description="给判据 source 补「技能:行号」（零成本，纯本地查表）")
-    ap.add_argument("--ruleset", default=DEFAULT_RULESET,
-                    help="规则集名或路径（默认 %s）" % DEFAULT_RULESET)
+    ap.add_argument("--ruleset", default=None,
+                    help="规则集名或路径（默认取 rulesets/*/META.yaml 里 default: true 的集）")
     ap.add_argument("--dry", action="store_true", help="只看会改哪些，不写盘")
     a = ap.parse_args(argv)
 
@@ -166,8 +166,9 @@ def main(argv=None):
                 yaml.safe_dump(d, allow_unicode=True, sort_keys=False, width=200))
     cnt = {k: sum(1 for v in stats.values() if v == k)
            for k in ("changed", "same", "exempt", "failed")}
+    _set_name = os.path.basename(os.path.normpath(dirs[0])) if dirs else a.ruleset
     print("规则集：%s（活单元 %d 个文件，定位到技能 %d / %d，判据 %d 条去重计）" %
-          (a.ruleset, len(files), len(idx), len(SKILLS), len(stats)))
+          (_set_name, len(files), len(idx), len(SKILLS), len(stats)))
     print("补行号：改 %d 条，已有 %d 条，例外 %d 条（不核行号），补不上 %d 条%s" %
           (cnt["changed"], cnt["same"], cnt["exempt"], cnt["failed"],
            "（dry，未写盘）" if a.dry else ""))

@@ -3,7 +3,7 @@
 
 只读：不改任何文件。按 `文件:行号` 找到备份文件并核行号不超界。
 
-扫描范围：<规则集>/*/*.yaml 的活单元（默认集 rulesets/v0.1_antidestroy，用 --ruleset 换）。跳过
+扫描范围：<规则集>/*/*.yaml 的活单元（默认集取 META 里 default: true 的集，用 --ruleset 换）。跳过
   - 任何 `_` 开头的路径段（备份／已合并目录，与 pipeline._is_live_unit 同判据）
   - `sub/`（标签库，不是规则）
   - `packs/`（由 build_packs.py 从 L* 生成，selfcheck 已校验逐字节同步，重复计入只会噪声）
@@ -42,7 +42,7 @@ SKILLS = os.path.join(ROOT, "skills")
 
 # ── 规则集解析：与 judge.py / pipeline.py 同一套（CLI > env > 默认集）──
 # 「哪条判据出自哪个文件」也只问 ruleset_loader：它给每条 item 带 `_file`（绝对路径）。
-DEFAULT_RULESET = "rulesets/v0.1_antidestroy"   # 默认集（相对 ROOT 的路径；换集用 --ruleset）
+FALLBACK_RULESET = "rulesets/v0.1_antidestroy"   # 仅读不到 META 时兜底；真正默认集由 META 的 default: true 决定
 RULESETS_DIR = os.path.join(ROOT, "rulesets")
 
 
@@ -314,7 +314,7 @@ def quote_verdict(q, fp, expr):
 def main():
     ap = argparse.ArgumentParser(description="核对规则集每条规则的出处是否都在 skills/ 备份内（只读）")
     ap.add_argument("--ruleset", default=None,
-                    help="规则集名/路径（默认 rulesets/v0.1_antidestroy，也可用 PROMPTGATE_RULESET；支持 A+B）")
+                    help="规则集名/路径（默认取 META 里 default: true 的集，也可用 PROMPTGATE_RULESET；支持 A+B）")
     _a = ap.parse_args()
     try:
         spec = (_a.ruleset or "").strip() or rl.spec_text()

@@ -42,7 +42,7 @@ LEDGER_PATH = os.path.join(HERE, "_run_ledger.json")
 # ── 规则集（判定单元目录）：CLI --ruleset > 环境变量 PROMPTGATE_RULESET > 默认集 ──
 # 解析、glob、读文件都只有一个实现：ruleset_loader.py（与 judge.py 同一入口），
 # 支持名/相对路径/绝对路径/`A+B` 叠加/includes。本文件只做「spec → 目录 → 单元元信息」。
-DEFAULT_RULESET = "rulesets/v0.1_antidestroy"   # 默认集（相对 HERE 的路径；换集用 --ruleset）
+FALLBACK_RULESET = "rulesets/v0.1_antidestroy"   # 仅读不到 META 时兜底；真正默认集由 META 的 default: true 决定
 RULESETS_DIR = os.path.join(HERE, "rulesets")
 
 
